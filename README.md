@@ -223,7 +223,10 @@ sequenceDiagram
     Guest->>RTC: setRemoteDescription(offer) -> replaceTrack() -> createAnswer()
     Guest->>WS: Send webrtc-answer + ICE Candidates
     WS-->>Host: Relay webrtc-answer + ICE Candidates
-    RTC<-->Host: Bidirectional RTP Audio/Video Established
+    Host->>RTC: Stream Host Audio & Video RTP
+    Guest->>RTC: Stream Guest Audio & Video RTP
+    RTC-->>Host: Deliver Remote Guest RTP Streams
+    RTC-->>Guest: Deliver Remote Host RTP Streams
 ```
 
 ### 3.3 Screen Share State Sync & Stop-Share Recovery Flow
