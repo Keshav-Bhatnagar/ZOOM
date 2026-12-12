@@ -13,15 +13,38 @@ class UserOut(BaseModel):
     model_config = {"from_attributes": True}
 
 
+class RecordingOut(BaseModel):
+    id: int
+    meeting_id: int
+    filename: str
+    file_url: str
+    size_bytes: int
+    created_at: datetime
+
+    model_config = {"from_attributes": True}
+
+
 class ParticipantOut(BaseModel):
     id: int
     meeting_id: int
     user_id: Optional[int] = None
     display_name: str
     role: str
+    status: str = "admitted"
     is_muted: bool = False
     joined_at: datetime
     left_at: Optional[datetime] = None
+
+    model_config = {"from_attributes": True}
+
+
+class RecordingOut(BaseModel):
+    id: int
+    meeting_id: int
+    filename: str
+    file_url: str
+    size_bytes: int
+    created_at: datetime
 
     model_config = {"from_attributes": True}
 
@@ -63,5 +86,16 @@ class MeetingOut(BaseModel):
     @property
     def invite_link(self) -> str:
         return f"http://localhost:3000/meeting/{self.meeting_code}"
+
+    model_config = {"from_attributes": True}
+
+
+class RecordingOut(BaseModel):
+    id: int
+    meeting_id: int
+    filename: str
+    file_url: str
+    size_bytes: int
+    created_at: datetime
 
     model_config = {"from_attributes": True}

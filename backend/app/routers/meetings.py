@@ -1,14 +1,18 @@
-from fastapi import APIRouter, Depends, status
+from datetime import datetime, timezone
+from pathlib import Path
+from fastapi import APIRouter, Depends, File, UploadFile, status
 from sqlalchemy.orm import Session
 
 from app import crud
 from app.database import get_db
+from app.models import Recording
 from app.schemas import (
     MeetingCreateInstant,
     MeetingJoin,
     MeetingOut,
     MeetingSchedule,
     ParticipantOut,
+    RecordingOut,
 )
 
 router = APIRouter(prefix="/api/meetings", tags=["meetings"])
@@ -78,7 +82,55 @@ def remove_participant(code: str, participant_id: int, db: Session = Depends(get
     crud.remove_participant(db, code, participant_id)
 
 
+@router.patch("/{code}/participants/{participant_id}/admit", response_model=ParticipantOut)
+def admit_participant(code: str, participant_id: int, db: Session = Depends(get_db)):
+    """Host control: admit a waiting participant into the meeting."""
+    return crud.admit_participant(db, code, participant_id)
+
+
 @router.post("/{code}/end", response_model=MeetingOut)
 def end_meeting(code: str, db: Session = Depends(get_db)):
     """Mark a meeting as ended."""
     return crud.end_meeting(db, code)
+
+
+@router.post("/{code}/recordings", response_model=RecordingOut, status_code=status.HTTP_201_CREATED)
+async def upload_recording(
+    code: str,
+    file: UploadFile = File(...),
+    db: Session = Depends(get_db),
+):
+    """Save a meeting recording (.webm) to disk and record metadata in SQLite."""
+    meeting = crud.get_meeting_by_code(db, code)
+    recordings_dir = Path("recordings")
+    recordings_dir.mkdir(exist_ok=True)
+
+    ts = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
+    filename = f"{meeting.meeting_code}_{ts}.webm"
+    dest = recordings_dir / filename
+
+    content = await file.read()
+    dest.write_bytes(content)
+
+    rec = Recording(
+        meeting_id=meeting.id,
+        filename=filename,
+        file_url=f"/recordings/{filename}",
+        size_bytes=len(content),
+    )
+    db.add(rec)
+    db.commit()
+    db.refresh(rec)
+    return rec
+
+
+@router.get("/{code}/recordings", response_model=list[RecordingOut])
+def list_recordings(code: str, db: Session = Depends(get_db)):
+    """List all recordings for a meeting."""
+    meeting = crud.get_meeting_by_code(db, code)
+    return (
+        db.query(Recording)
+        .filter(Recording.meeting_id == meeting.id)
+        .order_by(Recording.created_at.desc())
+        .all()
+    )

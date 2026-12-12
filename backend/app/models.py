@@ -93,6 +93,7 @@ class Participant(Base):
     )
     display_name: Mapped[str] = mapped_column(String(100), nullable=False)
     role: Mapped[str] = mapped_column(String(20), nullable=False, default="guest")
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="admitted")
     is_muted: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     joined_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=utc_now
@@ -108,4 +109,21 @@ class Participant(Base):
     # Many-to-one (optional): links back to a User if known, or None for guest joins (via user_id -> users.id).
     user: Mapped[Optional["User"]] = relationship(
         "User", back_populates="participations"
+    )
+
+
+class Recording(Base):
+    """Stores metadata for a recorded meeting video (.webm) saved on the server."""
+
+    __tablename__ = "recordings"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    meeting_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("meetings.id", ondelete="CASCADE"), nullable=False
+    )
+    filename: Mapped[str] = mapped_column(String(255), nullable=False)
+    file_url: Mapped[str] = mapped_column(String(500), nullable=False)
+    size_bytes: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utc_now
     )

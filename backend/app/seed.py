@@ -21,15 +21,15 @@ def seed_database(db: Session) -> None:
 
     # 4 upcoming scheduled meetings
     upcoming_specs = [
-        ("Weekly Product Sync", "Roadmap & sprint review", 2, 45),
-        ("Design Critique", "Reviewing new dashboard mockups", 5, 30),
-        ("Backend Architecture Q&A", "SQLite & FastAPI scaling discussion", 24, 60),
-        ("Client Onboarding Call", "Walkthrough for new enterprise account", 48, 30),
+        ("8429103847", "Weekly Product Sync", "Roadmap & sprint review", 2, 45),
+        ("7392048156", "Design Critique", "Reviewing new dashboard mockups", 5, 30),
+        ("9182736450", "Backend Architecture Q&A", "SQLite & FastAPI scaling discussion", 24, 60),
+        ("6549873214", "Client Onboarding Call", "Walkthrough for new enterprise account", 48, 30),
     ]
-    for idx, (title, desc, hours_ahead, duration) in enumerate(upcoming_specs, start=1):
+    for code, title, desc, hours_ahead, duration in upcoming_specs:
         db.add(
             Meeting(
-                meeting_code=f"810000000{idx}1",
+                meeting_code=code,
                 title=title,
                 description=desc,
                 meeting_type="scheduled",
@@ -42,17 +42,17 @@ def seed_database(db: Session) -> None:
 
     # 5 ended meetings with participants and started_at / ended_at
     ended_specs = [
-        ("Morning Standup", "Daily 15-min check-in", 3, 15, ["Priya Patel", "Sam Lee"]),
-        ("API Contract Review", "Finalizing Pydantic schemas", 18, 45, ["Jordan Kim"]),
-        ("Bug Triage", "Clearing P1 issues", 30, 30, ["Priya Patel", "Maya Chen", "Sam Lee"]),
-        ("1:1 Check-in", "Weekly sync", 52, 30, ["Jordan Kim"]),
-        ("Release Retro", "v1.0 post-mortem", 72, 60, ["Maya Chen", "Sam Lee"]),
+        ("5829104736", "Morning Standup", "Daily 15-min check-in", 3, 15, ["Priya Patel", "Sam Lee"]),
+        ("4910283746", "API Contract Review", "Finalizing Pydantic schemas", 18, 45, ["Jordan Kim"]),
+        ("3748291056", "Bug Triage", "Clearing P1 issues", 30, 30, ["Priya Patel", "Maya Chen", "Sam Lee"]),
+        ("6291847305", "1:1 Check-in", "Weekly sync", 52, 30, ["Jordan Kim"]),
+        ("7482910365", "Release Retro", "v1.0 post-mortem", 72, 60, ["Maya Chen", "Sam Lee"]),
     ]
-    for idx, (title, desc, hours_ago, duration, guest_names) in enumerate(ended_specs, start=1):
+    for code, title, desc, hours_ago, duration, guest_names in ended_specs:
         started = now - timedelta(hours=hours_ago)
         ended = started + timedelta(minutes=duration)
         meeting = Meeting(
-            meeting_code=f"820000000{idx}2",
+            meeting_code=code,
             title=title,
             description=desc,
             meeting_type="scheduled",

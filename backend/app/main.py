@@ -1,9 +1,11 @@
 from contextlib import asynccontextmanager
+from pathlib import Path
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
 
 from app.database import Base, SessionLocal, engine
-from app.routers import meetings
+from app.routers import meetings, ws
 from app.seed import seed_database
 
 
@@ -29,7 +31,10 @@ app.add_middleware(
 )
 
 
+Path("recordings").mkdir(exist_ok=True)
+app.mount("/recordings", StaticFiles(directory="recordings"), name="recordings")
 app.include_router(meetings.router)
+app.include_router(ws.router)
 
 
 @app.get("/api/health")

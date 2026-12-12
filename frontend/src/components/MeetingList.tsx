@@ -132,11 +132,11 @@ export function MeetingList() {
         >
           {[0, 1, 2].map((item) => (
             <div key={item} className="flex items-center justify-between gap-4 px-5 py-4">
-              <div className="w-2/3 space-y-2">
-                <div className="h-3.5 w-44 animate-pulse rounded bg-[#EEF1F5]" />
-                <div className="h-3 w-56 animate-pulse rounded bg-[#F5F6F8]" />
+              <div className="min-w-0 flex-1 space-y-2">
+                <div className="h-3.5 w-full max-w-44 animate-pulse rounded bg-[#EEF1F5]" />
+                <div className="h-3 w-full max-w-56 animate-pulse rounded bg-[#F5F6F8]" />
               </div>
-              <div className="h-8 w-16 animate-pulse rounded-lg bg-[#EEF1F5]" />
+              <div className="h-8 w-16 shrink-0 animate-pulse rounded-lg bg-[#EEF1F5]" />
             </div>
           ))}
         </div>

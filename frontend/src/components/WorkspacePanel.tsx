@@ -19,11 +19,13 @@ export function WorkspacePanel({
   children: ReactNode;
 }) {
   return (
-    <div className={`grid flex-1 ${sidebarWidth}`}>
-      <aside className="flex flex-col border-b border-[#EBEEF2] bg-white p-4 md:border-r md:border-b-0">
+    <div className={`grid min-h-0 flex-1 ${sidebarWidth}`}>
+      <aside className="flex min-h-0 flex-col overflow-y-auto border-b border-[#EBEEF2] bg-white p-4 md:border-r md:border-b-0">
         {sidebar}
       </aside>
-      <div className="flex min-h-96 min-w-0 flex-col bg-white">{children}</div>
+      <div className="flex min-h-0 min-w-0 flex-col overflow-hidden bg-white">
+        {children}
+      </div>
     </div>
   );
 }

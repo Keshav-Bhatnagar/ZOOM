@@ -1,4 +1,4 @@
-import { Meeting, Participant } from "@/types/meeting";
+import { Meeting, Participant, Recording } from "@/types/meeting";
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
 
@@ -25,11 +25,23 @@ export function formatMeetingCode(code: string): string {
   return code;
 }
 
-export function createInstantMeeting(title = "Instant Meeting") {
-  return request<Meeting>("/api/meetings/instant", {
-    method: "POST",
-    body: JSON.stringify({ title }),
-  });
+export async function createInstantMeeting(title = "Instant Meeting") {
+  const signal = AbortSignal.timeout(10_000);
+  try {
+    return await request<Meeting>("/api/meetings/instant", {
+      method: "POST",
+      body: JSON.stringify({ title }),
+      signal,
+    });
+  } catch (error) {
+    if (signal.aborted) {
+      throw new Error("The meeting server took too long to respond. Try again.");
+    }
+    if (error instanceof TypeError) {
+      throw new Error("Could not reach the meeting server. Check that it is running and try again.");
+    }
+    throw error;
+  }
 }
 
 export function scheduleMeeting(payload: {
@@ -88,4 +100,25 @@ export async function removeParticipant(code: string, participantId: number) {
     const body = await res.json().catch(() => ({}));
     throw new Error(body.detail || `Request failed (${res.status})`);
   }
+}
+
+export function admitParticipant(code: string, participantId: number) {
+  return request<Participant>(
+    `/api/meetings/${code}/participants/${participantId}/admit`,
+    { method: "PATCH" }
+  );
+}
+
+export async function uploadRecording(code: string, blob: Blob): Promise<Recording> {
+  const formData = new FormData();
+  formData.append("file", blob, `${code}.webm`);
+  const res = await fetch(`${API_BASE}/api/meetings/${code}/recordings`, {
+    method: "POST",
+    body: formData,
+  });
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}));
+    throw new Error(body.detail || `Upload failed (${res.status})`);
+  }
+  return res.json();
 }

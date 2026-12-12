@@ -1,7 +1,6 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { JoinMeetingModal } from "@/components/JoinMeetingModal";
 import { createInstantMeeting, formatMeetingCode } from "@/lib/api";
@@ -10,7 +9,6 @@ const PERSONAL_MEETING_ID = "9238462779";
 const DEFAULT_USER_NAME = "Alex Johnson";
 
 export function MeetingActions() {
-  const router = useRouter();
   const [creatingMode, setCreatingMode] = useState<"instant" | "share" | null>(
     null
   );
@@ -57,6 +55,8 @@ export function MeetingActions() {
   }
 
   async function startMeeting(mode: "instant" | "share") {
+    if (creatingMode !== null) return;
+
     setNewMenuOpen(false);
     setCreatingMode(mode);
     setStartError("");
@@ -66,11 +66,12 @@ export function MeetingActions() {
       const meeting = await createInstantMeeting(title);
       const query = new URLSearchParams({ name: DEFAULT_USER_NAME });
       if (mode === "share") query.set("share", "1");
-      router.push(`/meeting/${meeting.meeting_code}?${query.toString()}`);
+      window.location.assign(`/meeting/${meeting.meeting_code}?${query.toString()}`);
     } catch (error) {
       setStartError(
         error instanceof Error ? error.message : "Could not start the meeting."
       );
+    } finally {
       setCreatingMode(null);
     }
   }
@@ -78,14 +79,16 @@ export function MeetingActions() {
   return (
     <section id="host" aria-label="Meeting quick actions" className="mt-8">
       {/* Iconic 3-Button Centered Row matching latest app.zoom.us/wc/home */}
-      <div className="flex items-start justify-center gap-9 sm:gap-12">
+      <div className="relative flex items-start justify-center gap-4 sm:gap-12">
         {/* 1. New meeting (Orange squircle + dropdown chevron) */}
-        <div className="relative flex flex-col items-center" ref={dropdownRef}>
+        <div className="flex flex-col items-center sm:relative" ref={dropdownRef}>
           <button
             type="button"
+            aria-label="New meeting"
+            aria-busy={creatingMode !== null}
             disabled={creatingMode !== null}
             onClick={() => startMeeting("instant")}
-            className="group flex flex-col items-center focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#0B5CFF] disabled:opacity-60"
+            className="group flex flex-col items-center focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#0B5CFF] disabled:cursor-wait"
           >
             <span className="grid size-[58px] place-items-center rounded-[18px] bg-[#FF742E] text-white transition-transform duration-150 group-hover:-translate-y-0.5 group-hover:bg-[#E85E19]">
               <svg
@@ -103,11 +106,12 @@ export function MeetingActions() {
 
           <button
             type="button"
+            disabled={creatingMode !== null}
             aria-expanded={newMenuOpen}
             onClick={() => setNewMenuOpen((prev) => !prev)}
             className="mt-2 inline-flex items-center gap-0.5 whitespace-nowrap rounded-md px-1.5 py-0.5 text-[13px] font-medium text-[#525A66] transition-colors hover:bg-[#F2F4F7] hover:text-[#131619]"
           >
-            <span>{creatingMode === "instant" ? "Starting…" : "New meeting"}</span>
+            <span role="status">{creatingMode ? "Starting…" : "New meeting"}</span>
             <svg
               aria-hidden="true"
               className="size-3.5 text-[#667080]"
@@ -121,7 +125,7 @@ export function MeetingActions() {
           </button>
 
           {newMenuOpen && (
-            <div className="absolute left-1/2 top-full z-40 mt-2 w-60 -translate-x-1/2 overflow-hidden rounded-xl border border-[#E5E8EC] bg-white p-1.5 shadow-xl">
+            <div className="absolute inset-x-0 top-full z-10 mx-auto mt-2 w-full max-w-60 overflow-hidden rounded-xl border border-[#E5E8EC] bg-white p-1.5 shadow-xl sm:right-auto sm:left-1/2 sm:w-60 sm:-translate-x-1/2">
               <button
                 type="button"
                 onClick={() => startMeeting("instant")}

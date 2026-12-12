@@ -13,10 +13,11 @@ A fullstack Zoom-style video meeting web application built with **Next.js (App R
   - **Join a Meeting**: Enter any 10-digit Meeting ID (with or without dashes) and your display name to join an active or scheduled meeting.
   - **Upcoming & Recent Tabs**: View upcoming scheduled meetings (sorted by start time) and past ended meetings (newest first) with participant counts.
 - **Meeting Room (`/meeting/[code]`)**:
-  - Live camera & microphone preview using browser `getUserMedia`.
-  - **Mute / Unmute** audio and **Start / Stop Video** controls.
-  - One-click **Copy Meeting ID** and live **Participants** sidebar.
-  - **End Meeting** button to close the session and move it to **Recent**.
+  - **Pre-Join & Waiting Room**: Direct invite visitors enter their display name; non-host guests wait in the Waiting Room until admitted by the host in real time.
+  - **Media & Controls**: Camera (`getUserMedia`) + Mic with Web Audio API speaking-detection ring, `"Your mic is muted."` / `"You are host now."` status banners, and **Share Screen** (`getDisplayMedia`).
+  - **Record + Upload**: Records camera/screen + mic via `MediaRecorder` and uploads `.webm` to FastAPI (`/recordings`).
+  - **Collaboration**: Real-time **In-Meeting Chat** (WebSockets), **Whiteboards** (HTML5 `<canvas>`), **My Notes** (auto-saved to `localStorage` + `.txt` export), **Live Captions** (Web Speech API), **React** emoji reactions, and **View** switcher.
+  - **Host Tools**: `Waiting room`, `Lock meeting`, `Chat` toggle, `Mute all`, **Admit**, and **Remove** participant controls.
 
 > *Tip: Add screenshots of the Dashboard, Schedule form, and Meeting Room in `docs/screenshots/` and link them here.*
 
@@ -45,6 +46,7 @@ npm run dev
 ```mermaid
 flowchart LR
     UI["Next.js Frontend (localhost:3000)"] -->|"HTTP/JSON (fetch)"| API["FastAPI Router (/api/meetings)"]
+    UI <-->|"WebSocket (ws://)"| WS["FastAPI WS (/ws/meetings/{code})"]
     API -->|"Pydantic Validation"| CRUD["crud.py (Business Logic)"]
     CRUD -->|"SQLAlchemy 2.0 ORM"| DB[("SQLite: zoom_clone.db")]
 ```
@@ -77,6 +79,12 @@ flowchart LR
 | `POST` | `/api/meetings/{code}/join` | Add a participant row (`400` if ended) |
 | `GET` | `/api/meetings/{code}/participants` | List participants for a meeting |
 | `POST` | `/api/meetings/{code}/end` | End a meeting and close active participants |
+| `PATCH` | `/api/meetings/{code}/mute-all` | Host control: mute all non-host participants |
+| `PATCH` | `/api/meetings/{code}/participants/{id}/admit` | Host control: admit a waiting participant |
+| `DELETE` | `/api/meetings/{code}/participants/{id}` | Host control: remove a participant |
+| `POST` | `/api/meetings/{code}/recordings` | Upload a `.webm` meeting recording |
+| `GET` | `/api/meetings/{code}/recordings` | List recordings for a meeting |
+| `WS` | `/ws/meetings/{code}` | Real-time chat, waiting room admits & host events |
 
 ### Key Design Decisions (Why?)
 - **SQLite + SQLAlchemy 2.0**: Zero-config local persistence with strict `PRAGMA foreign_keys=ON` and clean `Mapped` type annotations.

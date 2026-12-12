@@ -95,6 +95,22 @@ def remove_participant(db: Session, meeting_code: str, participant_id: int) -> N
     db.commit()
 
 
+def admit_participant(db: Session, meeting_code: str, participant_id: int) -> Participant:
+    """Admit a waiting participant into the meeting."""
+    meeting = get_meeting_by_code(db, meeting_code)
+    participant = (
+        db.query(Participant)
+        .filter(Participant.id == participant_id, Participant.meeting_id == meeting.id)
+        .first()
+    )
+    if not participant:
+        raise HTTPException(status_code=404, detail="Participant not found")
+    participant.status = "admitted"
+    db.commit()
+    db.refresh(participant)
+    return participant
+
+
 def create_instant_meeting(db: Session, payload: MeetingCreateInstant) -> Meeting:
     """Create an instant meeting with status='live' and add the host as a participant."""
     user = get_default_user(db)
@@ -164,6 +180,7 @@ def join_meeting(db: Session, meeting_code: str, display_name: str) -> Participa
         user_id=user.id if is_host else None,
         display_name=clean_name,
         role="host" if is_host else "guest",
+        status="admitted" if is_host else "waiting",
         joined_at=now,
     )
     db.add(participant)

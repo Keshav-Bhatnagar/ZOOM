@@ -14,6 +14,7 @@ export interface Participant {
   user_id?: number | null;
   display_name: string;
   role: "host" | "guest" | string;
+  status?: "waiting" | "admitted" | string;
   is_muted?: boolean;
   joined_at: string;
   left_at?: string | null;
@@ -35,4 +36,13 @@ export interface Meeting {
   ended_at?: string | null;
   host?: User | null;
   participants: Participant[];
+}
+
+export interface Recording {
+  id: number;
+  meeting_id: number;
+  filename: string;
+  file_url: string;
+  size_bytes: number;
+  created_at: string;
 }

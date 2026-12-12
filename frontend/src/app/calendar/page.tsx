@@ -89,13 +89,15 @@ export default function CalendarPage() {
     return () => window.clearTimeout(timer);
   }, []);
 
+  const hasSelectedDate = selectedDate !== null;
+
   useEffect(() => {
-    if (scrollRef.current) {
+    if (scrollRef.current && hasSelectedDate) {
       const currentHour = new Date().getHours();
       const targetHour = Math.max(0, currentHour - 2);
       scrollRef.current.scrollTop = targetHour * ROW_HEIGHT;
     }
-  }, [selectedDate !== null]);
+  }, [hasSelectedDate]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -442,8 +444,7 @@ export default function CalendarPage() {
       {/* Scrollable Hourly Time Grid (Screenshot 3) */}
       <div
         ref={scrollRef}
-        className="relative flex-1 overflow-y-auto"
-        style={{ maxHeight: "calc(100dvh - 12.5rem)" }}
+        className="relative min-h-0 flex-1 overflow-y-auto"
       >
         <div
           className="relative grid"

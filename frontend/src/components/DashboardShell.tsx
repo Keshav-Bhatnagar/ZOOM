@@ -174,10 +174,12 @@ export function DashboardShell({
         .slice(0, 5)
     : searchMeetings.slice(0, 4);
 
+  const isMeetingRoute = pathname.startsWith("/meeting/");
+
   return (
-    <div className="flex min-h-screen flex-col bg-[#F5F6F8] text-[#131619]">
+    <div className="flex min-h-dvh flex-col bg-[#F5F6F8] text-[#131619] md:[@media(min-height:30rem)]:h-dvh md:[@media(min-height:30rem)]:overflow-hidden">
       {/* Zoom Workplace Latest Top Header */}
-      <header className="sticky top-0 z-30 border-b border-[#EAECEF] bg-white">
+      <header className="relative z-30 shrink-0 border-b border-[#EAECEF] bg-white">
         <div className="flex h-14 items-center justify-between gap-4 px-4 sm:px-5">
           {/* Left: zoom | Workplace Brand Lockup */}
           <Link
@@ -194,7 +196,7 @@ export function DashboardShell({
           </Link>
 
           {/* Center: Back / Forward + Global Search (Ctrl+K) */}
-          <div className="flex max-w-md flex-1 items-center justify-center gap-2">
+          <div className="flex min-w-0 max-w-md flex-1 items-center justify-center gap-2">
             <div className="hidden items-center gap-0.5 sm:flex">
               <button
                 type="button"
@@ -232,34 +234,36 @@ export function DashboardShell({
               </button>
             </div>
 
-            <div className="relative w-full max-w-xs sm:max-w-sm" ref={searchRef}>
-              <svg
-                aria-hidden="true"
-                className="pointer-events-none absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-[#667080]"
-                viewBox="0 0 20 20"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.8"
-              >
-                <circle cx="9" cy="9" r="5.5" />
-                <path d="m13.5 13.5 3.5 3.5" strokeLinecap="round" />
-              </svg>
-              <input
-                ref={searchInputRef}
-                type="search"
-                aria-label="Search meetings and pages"
-                placeholder="Search  (Ctrl+K)"
-                value={searchQuery}
-                onFocus={() => setSearchOpen(true)}
-                onChange={(e) => {
-                  setSearchQuery(e.target.value);
-                  setSearchOpen(true);
-                }}
-                className="h-9 w-full rounded-lg border border-transparent bg-[#F2F4F7] pl-8 pr-3 text-xs text-[#131619] placeholder:text-[#667080] transition-colors focus:border-[#0B5CFF] focus:bg-white focus:outline-none"
-              />
+            <div className="w-full min-w-0 max-w-xs sm:relative sm:max-w-sm" ref={searchRef}>
+              <div className="relative">
+                <svg
+                  aria-hidden="true"
+                  className="pointer-events-none absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-[#667080]"
+                  viewBox="0 0 20 20"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.8"
+                >
+                  <circle cx="9" cy="9" r="5.5" />
+                  <path d="m13.5 13.5 3.5 3.5" strokeLinecap="round" />
+                </svg>
+                <input
+                  ref={searchInputRef}
+                  type="search"
+                  aria-label="Search meetings and pages"
+                  placeholder="Search  (Ctrl+K)"
+                  value={searchQuery}
+                  onFocus={() => setSearchOpen(true)}
+                  onChange={(e) => {
+                    setSearchQuery(e.target.value);
+                    setSearchOpen(true);
+                  }}
+                  className="h-9 w-full rounded-lg border border-transparent bg-[#F2F4F7] pl-8 pr-3 text-xs text-[#131619] placeholder:text-[#667080] transition-colors focus:border-[#0B5CFF] focus:bg-white focus:outline-none"
+                />
+              </div>
 
               {searchOpen && (
-                <div className="absolute left-0 right-0 top-full z-50 mt-1.5 overflow-hidden rounded-xl border border-[#E5E8EC] bg-white shadow-lg">
+                <div className="absolute inset-x-3 top-full z-50 mt-1.5 overflow-hidden rounded-xl border border-[#E5E8EC] bg-white shadow-lg sm:inset-x-0">
                   <div className="border-b border-[#F0F2F5] px-3 py-2 text-[11px] font-semibold text-[#667080]">
                     {normalizedSearch ? "Matching Meetings" : "Quick Jump"}
                   </div>
@@ -412,12 +416,12 @@ export function DashboardShell({
         </div>
       </header>
 
-      {/* Main Workplace Body: Narrow Left Icon Rail + Rounded Crisp White Canvas */}
-      <div className="flex flex-1 flex-col md:flex-row">
+      {/* Main Workplace Body: Narrow Left Icon Rail + Rounded Canvas */}
+      <div className="flex min-h-0 flex-1 flex-col md:flex-row">
         {/* Desktop Narrow Left Rail (matches latest Zoom Web screenshots) */}
         <aside
           aria-label="Primary navigation"
-          className="hidden w-[72px] shrink-0 flex-col items-center justify-between py-2.5 md:flex"
+          className="relative z-20 hidden w-[72px] shrink-0 flex-col items-center justify-between py-2.5 md:flex"
         >
           <nav className="flex w-full flex-col items-center gap-1 px-1.5">
             {RAIL_ITEMS.map(({ label, href, icon }) => {
@@ -476,7 +480,7 @@ export function DashboardShell({
               </button>
 
               {moreOpen && (
-                <div className="absolute left-full top-0 z-50 ml-2.5 w-64 rounded-2xl border border-[#E5E8EC] bg-white p-3.5 shadow-xl">
+                <div className="absolute bottom-0 left-full z-50 ml-2.5 w-64 rounded-2xl border border-[#E5E8EC] bg-white p-3.5 shadow-xl">
                   <div className="grid grid-cols-3 gap-2">
                     {MORE_SHORTCUTS.map((item) => (
                       <Link
@@ -587,9 +591,25 @@ export function DashboardShell({
           </Link>
         </nav>
 
-        {/* Main Rounded White Canvas Container (matches all 5 Zoom Web screenshots) */}
-        <main className="flex min-w-0 flex-1 p-2.5 sm:p-3 md:pl-0">
-          <div className="flex min-h-[calc(100dvh-5.25rem)] w-full flex-col overflow-hidden rounded-2xl border border-[#EAECEF] bg-white">
+        {/* Main Canvas Container (dark seamless frame on /meeting/*, crisp white rounded card elsewhere) */}
+        <main
+          className={`flex min-h-0 min-w-0 flex-1 ${
+            isMeetingRoute
+              ? "p-1.5 sm:p-2 md:pl-0"
+              : "p-2.5 sm:p-3 md:pl-0"
+          }`}
+        >
+          <div
+            className={`flex min-h-0 w-full flex-1 flex-col ${
+              isMeetingRoute
+                ? "overflow-hidden rounded-xl bg-[#0B0C0E]"
+                : pathname === "/calendar" ||
+                    pathname === "/chat" ||
+                    pathname === "/contacts"
+                  ? "overflow-hidden rounded-2xl border border-[#EAECEF] bg-white"
+                  : "overflow-y-auto rounded-2xl border border-[#EAECEF] bg-white"
+            }`}
+          >
             {children}
           </div>
         </main>
