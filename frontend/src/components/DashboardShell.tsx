@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import avatarAlex from "@/assets/images/avatar_alex_johnson_1797067607230.jpg";
 import { JoinMeetingModal } from "@/components/JoinMeetingModal";
+import { ScheduleMeetingModal } from "@/components/ScheduleMeetingModal";
 import {
   formatMeetingCode,
   getRecentMeetings,
@@ -18,22 +19,22 @@ const RAIL_ITEMS = [
   {
     label: "Home",
     href: "/",
-    icon: "M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5.5v-6.5h-5V21H4a1 1 0 0 1-1-1v-9.5Z",
+    icon: "M3 10.25 12 3l9 7.25V19a2 2 0 0 1-2 2h-4.5v-5.5a1.5 1.5 0 0 0-1.5-1.5h-2a1.5 1.5 0 0 0-1.5 1.5V21H5a2 2 0 0 1-2-2v-8.75Z",
   },
   {
     label: "Chat",
     href: "/chat",
-    icon: "M4 5.5A2.5 2.5 0 0 1 6.5 3h11A2.5 2.5 0 0 1 20 5.5v8A2.5 2.5 0 0 1 17.5 16H10l-4.5 4v-4H6.5A2.5 2.5 0 0 1 4 13.5v-8Z",
+    icon: "M4 6a2.5 2.5 0 0 1 2.5-2.5h11A2.5 2.5 0 0 1 20 6v8a2.5 2.5 0 0 1-2.5 2.5H10l-4.2 3.5V16.5A2.5 2.5 0 0 1 4 14V6Zm4 3h8m-8 3.5h5",
   },
   {
     label: "Calendar",
     href: "/calendar",
-    icon: "M4 6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6Zm4-3v4m8-4v4M4 10h16",
+    icon: "M4 6.5A2.5 2.5 0 0 1 6.5 4h11A2.5 2.5 0 0 1 20 6.5v11a2.5 2.5 0 0 1-2.5 2.5h-11A2.5 2.5 0 0 1 4 17.5v-11ZM8 2.5v3m8-3v3M4 9.5h16",
   },
   {
     label: "Contacts",
     href: "/contacts",
-    icon: "M5 4h14a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1Zm7 8a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5Zm-4.5 5a4.5 4.5 0 0 1 9 0",
+    icon: "M5 4.5A1.5 1.5 0 0 1 6.5 3h11A1.5 1.5 0 0 1 19 4.5v15a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 5 19.5v-15Zm7 7a2.25 2.25 0 1 0 0-4.5 2.25 2.25 0 0 0 0 4.5Zm-4 5a4 4 0 0 1 8 0",
   },
 ];
 
@@ -82,6 +83,7 @@ export function DashboardShell({
   const [moreOpen, setMoreOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [joinOpen, setJoinOpen] = useState(false);
+  const [scheduleOpen, setScheduleOpen] = useState(false);
   const [copiedPmi, setCopiedPmi] = useState(false);
 
   // Global search state (Ctrl+K)
@@ -177,32 +179,49 @@ export function DashboardShell({
   const isMeetingRoute = pathname.startsWith("/meeting/");
 
   return (
-    <div className="flex min-h-dvh flex-col bg-[#F5F6F8] text-[#131619] md:[@media(min-height:30rem)]:h-dvh md:[@media(min-height:30rem)]:overflow-hidden">
-      {/* Zoom Workplace Latest Top Header */}
-      <header className="relative z-30 shrink-0 border-b border-[#EAECEF] bg-white">
-        <div className="flex h-14 items-center justify-between gap-4 px-4 sm:px-5">
-          {/* Left: zoom | Workplace Brand Lockup */}
-          <Link
-            href="/"
-            className="flex shrink-0 items-center gap-2.5 whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#0B5CFF]"
-          >
-            <span className="text-[22px] font-bold leading-none tracking-[-0.04em] text-[#0B5CFF]">
-              zoom
-            </span>
-            <span aria-hidden="true" className="h-4 w-px bg-[#D8DDE5]" />
-            <span className="text-[15px] font-semibold tracking-[-0.01em] text-[#131619]">
-              Workplace
-            </span>
-          </Link>
+    <div
+      className={`flex min-h-dvh flex-col bg-[#f1f4f6] text-[#222325] ${
+        isMeetingRoute ? "h-dvh overflow-hidden" : ""
+      }`}
+    >
+      {/* Zoom Workplace Exact 64px Top Header */}
+      <header className="sticky top-0 z-30 shrink-0 bg-white">
+        <div className="flex h-16 items-center justify-between gap-4 px-4">
+          {/* Left: zoom | Workplace Brand Lockup + Leading Nav */}
+          <div className="flex items-center gap-6">
+            <Link
+              href="/"
+              aria-label="Zoom Workplace Home"
+              className="flex shrink-0 items-center gap-2.5 whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#0d6bde]"
+            >
+              {/* Authentic geometric Zoom SVG wordmark (82x19) */}
+              <svg
+                aria-hidden="true"
+                width="82"
+                height="19"
+                viewBox="0 0 132 30"
+                fill="none"
+              >
+                <path
+                  d="M2.2 6.8h17.6c1.5 0 2.5 1.6 1.6 2.9L10.3 22.8h9.8c1.1 0 2 .9 2 2v.4c0 1.1-.9 2-2 2H2.4c-1.5 0-2.5-1.6-1.6-2.9L12 11.2H2.2c-1.1 0-2-.9-2-2v-.4c0-1.1.9-2 2-2Zm24.4 9.8c0-5.7 4.4-10.1 10.2-10.1s10.2 4.4 10.2 10.1-4.4 10.1-10.2 10.1-10.2-4.4-10.2-10.1Zm15.3 0c0-3.2-2.2-5.5-5.1-5.5s-5.1 2.3-5.1 5.5 2.2 5.5 5.1 5.5 5.1-2.3 5.1-5.5Zm8.4 0c0-5.7 4.4-10.1 10.2-10.1s10.2 4.4 10.2 10.1-4.4 10.1-10.2 10.1-10.2-4.4-10.2-10.1Zm15.3 0c0-3.2-2.2-5.5-5.1-5.5s-5.1 2.3-5.1 5.5 2.2 5.5 5.1 5.5 5.1-2.3 5.1-5.5Zm8.7-1.9c0-4.9 3.6-8.2 8.2-8.2 2.9 0 5.3 1.3 6.7 3.4 1.5-2.1 4-3.4 7-3.4 4.7 0 8.1 3.3 8.1 8.2v9.9c0 1.2-.9 2.1-2.1 2.1h-.8c-1.2 0-2.1-.9-2.1-2.1v-9.4c0-2.5-1.6-4.1-3.8-4.1-2.3 0-4 1.6-4 4.1v9.4c0 1.2-.9 2.1-2.1 2.1h-.8c-1.2 0-2.1-.9-2.1-2.1v-9.4c0-2.5-1.6-4.1-3.8-4.1-2.3 0-4 1.6-4 4.1v9.4c0 1.2-.9 2.1-2.1 2.1h-.8c-1.2 0-2.1-.9-2.1-2.1v-9.9Z"
+                  fill="#0B5CFF"
+                />
+              </svg>
+              <span aria-hidden="true" className="h-[18px] w-px bg-[#dfe3e8]" />
+              <span className="text-[19px] font-medium leading-6 tracking-[-0.015em] text-[#222325]">
+                Workplace
+              </span>
+            </Link>
+          </div>
 
-          {/* Center: Back / Forward + Global Search (Ctrl+K) */}
+          {/* Center: Back / Forward / History + Search (Ctrl+K) */}
           <div className="flex min-w-0 max-w-md flex-1 items-center justify-center gap-2">
-            <div className="hidden items-center gap-0.5 sm:flex">
+            <div className="hidden items-center sm:flex">
               <button
                 type="button"
                 aria-label="Go back"
                 onClick={() => router.back()}
-                className="grid size-7 place-items-center rounded-md text-[#667080] transition-colors hover:bg-[#F2F4F7] hover:text-[#131619]"
+                className="grid size-6 place-items-center rounded-md text-[#686f79] transition-colors hover:bg-[#f1f4f6] hover:text-[#222325]"
               >
                 <svg
                   aria-hidden="true"
@@ -219,7 +238,7 @@ export function DashboardShell({
                 type="button"
                 aria-label="Go forward"
                 onClick={() => router.forward()}
-                className="grid size-7 place-items-center rounded-md text-[#667080] transition-colors hover:bg-[#F2F4F7] hover:text-[#131619]"
+                className="grid size-6 place-items-center rounded-md text-[#686f79] transition-colors hover:bg-[#f1f4f6] hover:text-[#222325]"
               >
                 <svg
                   aria-hidden="true"
@@ -232,33 +251,77 @@ export function DashboardShell({
                   <path d="m7.5 5 5 5-5 5" strokeLinecap="round" strokeLinejoin="round" />
                 </svg>
               </button>
-            </div>
-
-            <div className="w-full min-w-0 max-w-xs sm:relative sm:max-w-sm" ref={searchRef}>
-              <div className="relative">
+              <Link
+                href="/#meetings"
+                aria-label="Meeting history"
+                className="grid size-6 place-items-center rounded-md text-[#686f79] transition-colors hover:bg-[#f1f4f6] hover:text-[#222325]"
+              >
                 <svg
                   aria-hidden="true"
-                  className="pointer-events-none absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-[#667080]"
-                  viewBox="0 0 20 20"
+                  className="size-4"
+                  viewBox="0 0 24 24"
                   fill="none"
                   stroke="currentColor"
-                  strokeWidth="1.8"
+                  strokeWidth="1.75"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
                 >
-                  <circle cx="9" cy="9" r="5.5" />
-                  <path d="m13.5 13.5 3.5 3.5" strokeLinecap="round" />
+                  <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
+                  <path d="M3 3v5h5" />
+                  <path d="M12 7v5l3 2" />
                 </svg>
+              </Link>
+            </div>
+
+            <div className="w-full min-w-0 max-w-[260px] sm:relative" ref={searchRef}>
+              <div className="relative">
+                {!searchOpen && !searchQuery && (
+                  <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-0 flex items-center justify-center gap-1.5 text-[13px] font-normal text-[#555b62]"
+                  >
+                    <svg
+                      className="size-3.5 shrink-0 text-[#555b62]"
+                      viewBox="0 0 20 20"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="1.8"
+                    >
+                      <circle cx="9" cy="9" r="5.5" />
+                      <path d="m13.5 13.5 3.5 3.5" strokeLinecap="round" />
+                    </svg>
+                    <span>Search &nbsp;(Ctrl+K)</span>
+                  </span>
+                )}
+                {(searchOpen || searchQuery.length > 0) && (
+                  <svg
+                    aria-hidden="true"
+                    className="pointer-events-none absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-[#555b62]"
+                    viewBox="0 0 20 20"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.8"
+                  >
+                    <circle cx="9" cy="9" r="5.5" />
+                    <path d="m13.5 13.5 3.5 3.5" strokeLinecap="round" />
+                  </svg>
+                )}
                 <input
+                  id="global-search"
+                  name="search"
                   ref={searchInputRef}
                   type="search"
                   aria-label="Search meetings and pages"
-                  placeholder="Search  (Ctrl+K)"
+                  placeholder={searchOpen ? "Search  (Ctrl+K)" : ""}
                   value={searchQuery}
                   onFocus={() => setSearchOpen(true)}
                   onChange={(e) => {
                     setSearchQuery(e.target.value);
                     setSearchOpen(true);
                   }}
-                  className="h-9 w-full rounded-lg border border-transparent bg-[#F2F4F7] pl-8 pr-3 text-xs text-[#131619] placeholder:text-[#667080] transition-colors focus:border-[#0B5CFF] focus:bg-white focus:outline-none"
+                  className={`h-8 w-full rounded-[10px] border border-transparent bg-[#f1f4f6] text-[13px] font-normal text-[#222325] placeholder:text-[#555b62] transition-colors focus:border-[#0d6bde] focus:bg-white focus:outline-none ${
+                    searchOpen || searchQuery.length > 0 ? "pl-8 pr-3" : "px-3"
+                  }`}
                 />
               </div>
 
@@ -322,14 +385,33 @@ export function DashboardShell({
             </div>
           </div>
 
-          {/* Right: Primary Schedule CTA + Profile Avatar */}
+          {/* Right: Join Pill + Primary Schedule CTA + Bell + 32px Squircle Avatar */}
           <div className="flex shrink-0 items-center gap-2.5">
-            <Link
-              href="/schedule"
-              className="hidden min-h-8 items-center whitespace-nowrap rounded-lg bg-[#0B5CFF] px-3.5 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-[#0047D1] sm:inline-flex"
+            <button
+              type="button"
+              onClick={() => setJoinOpen(true)}
+              className="hidden h-8 items-center whitespace-nowrap rounded-[10px] bg-[#f1f4f6] px-3.5 text-[13px] font-medium text-[#0d6bde] transition-colors hover:bg-[#e5eaef] md:inline-flex"
+            >
+              Join
+            </button>
+            <button
+              type="button"
+              onClick={() => setScheduleOpen(true)}
+              className="hidden h-8 items-center whitespace-nowrap rounded-[10px] bg-[#0d6bde] px-3.5 text-[13px] font-semibold text-white transition-colors hover:bg-[#0b5ed7] sm:inline-flex"
             >
               Schedule
-            </Link>
+            </button>
+            <button
+              type="button"
+              aria-label="Activity Center"
+              onClick={() => setSettingsOpen(true)}
+              className="hidden size-8 place-items-center rounded-full text-[#555b62] transition-colors hover:bg-[#f1f4f6] hover:text-[#222325] sm:grid"
+            >
+              <svg aria-hidden="true" className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9" />
+                <path d="M13.73 21a2 2 0 0 1-3.46 0" />
+              </svg>
+            </button>
 
             <div className="relative" ref={menuRef}>
               <button
@@ -338,13 +420,17 @@ export function DashboardShell({
                 aria-expanded={menuOpen}
                 aria-haspopup="menu"
                 aria-label={`Account menu for ${userName}`}
-                className="relative grid size-9 place-items-center overflow-hidden rounded-xl border border-[#E5E8EC] bg-[#0B5CFF] transition-opacity hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0B5CFF]"
+                className="relative grid size-8 place-items-center overflow-visible rounded-[10px] bg-[#6d28d9] transition-opacity hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0d6bde]"
               >
                 <img
                   src={avatarAlex.src}
                   alt={userName}
                   referrerPolicy="no-referrer"
-                  className="h-full w-full object-cover"
+                  className="h-full w-full rounded-[10px] object-cover"
+                />
+                <span
+                  aria-hidden="true"
+                  className="absolute -top-0.5 -right-0.5 size-2.5 rounded-full border-2 border-white bg-[#239a58]"
                 />
               </button>
 
@@ -418,12 +504,12 @@ export function DashboardShell({
 
       {/* Main Workplace Body: Narrow Left Icon Rail + Rounded Canvas */}
       <div className="flex min-h-0 flex-1 flex-col md:flex-row">
-        {/* Desktop Narrow Left Rail (matches latest Zoom Web screenshots) */}
+        {/* Desktop Narrow Left Rail (80px wide matching app.zoom.us/wc/home) */}
         <aside
           aria-label="Primary navigation"
-          className="relative z-20 hidden w-[72px] shrink-0 flex-col items-center justify-between py-2.5 md:flex"
+          className="relative z-20 hidden w-20 shrink-0 flex-col items-center justify-between bg-[#f1f4f6] px-1 pt-2 pb-4 md:sticky md:top-16 md:flex md:h-[calc(100dvh-4rem)]"
         >
-          <nav className="flex w-full flex-col items-center gap-1 px-1.5">
+          <nav className="flex w-full flex-col items-center gap-0.5">
             {RAIL_ITEMS.map(({ label, href, icon }) => {
               const active = pathname === href;
               return (
@@ -431,10 +517,10 @@ export function DashboardShell({
                   key={href}
                   href={href}
                   aria-current={active ? "page" : undefined}
-                  className={`flex w-full flex-col items-center justify-center gap-1 rounded-xl py-2.5 text-[11px] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-[#0B5CFF] ${
+                  className={`flex min-h-14 w-[72px] flex-col items-center justify-center rounded-lg pt-3 pb-2 text-[10px] font-normal leading-[14px] tracking-[0.12px] transition-colors focus-visible:outline-2 focus-visible:outline-[#0d6bde] ${
                     active
-                      ? "bg-white text-[#131619] ring-1 ring-[#0B5CFF]/70 shadow-2xs"
-                      : "text-[#525A66] hover:bg-[#ECEFF4] hover:text-[#131619]"
+                      ? "bg-white text-[#222325]"
+                      : "text-[#555b62] hover:bg-white/60 hover:text-[#222325]"
                   }`}
                 >
                   <svg
@@ -449,21 +535,21 @@ export function DashboardShell({
                   >
                     <path d={icon} />
                   </svg>
-                  <span className="leading-none">{label}</span>
+                  <span className="mt-1 leading-[14px]">{label}</span>
                 </Link>
               );
             })}
 
-            {/* More (...) Popover matching Screenshot 5 */}
-            <div className="relative w-full" ref={moreRef}>
+            {/* More (...) Popover */}
+            <div className="relative flex w-full justify-center" ref={moreRef}>
               <button
                 type="button"
                 aria-expanded={moreOpen}
                 onClick={() => setMoreOpen((prev) => !prev)}
-                className={`flex w-full flex-col items-center justify-center gap-1 rounded-xl py-2.5 text-[11px] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-[#0B5CFF] ${
+                className={`flex min-h-14 w-[72px] flex-col items-center justify-center rounded-lg pt-3 pb-2 text-[10px] font-normal leading-[14px] tracking-[0.12px] transition-colors focus-visible:outline-2 focus-visible:outline-[#0d6bde] ${
                   moreOpen || pathname === "/schedule"
-                    ? "bg-white text-[#131619] ring-1 ring-[#0B5CFF]/70 shadow-2xs"
-                    : "text-[#525A66] hover:bg-[#ECEFF4] hover:text-[#131619]"
+                    ? "bg-white text-[#222325]"
+                    : "text-[#555b62] hover:bg-white/60 hover:text-[#222325]"
                 }`}
               >
                 <svg
@@ -476,7 +562,7 @@ export function DashboardShell({
                   <circle cx="12" cy="12" r="1.5" />
                   <circle cx="18" cy="12" r="1.5" />
                 </svg>
-                <span className="leading-none">More</span>
+                <span className="mt-1 leading-[14px]">More</span>
               </button>
 
               {moreOpen && (
@@ -510,12 +596,12 @@ export function DashboardShell({
             </div>
           </nav>
 
-          {/* Bottom Settings Trigger matching all 5 screenshots */}
-          <div className="w-full px-1.5">
+          {/* Bottom Settings Trigger matching app.zoom.us/wc/home */}
+          <div className="mt-auto flex w-full justify-center">
             <button
               type="button"
               onClick={() => setSettingsOpen(true)}
-              className="flex w-full flex-col items-center justify-center gap-1 rounded-xl py-2.5 text-[11px] font-medium text-[#525A66] transition-colors hover:bg-[#ECEFF4] hover:text-[#131619] focus-visible:outline-2 focus-visible:outline-[#0B5CFF]"
+              className="flex min-h-14 w-[72px] flex-col items-center justify-center rounded-lg pt-3 pb-2 text-[10px] font-normal leading-[14px] tracking-[0.12px] text-[#555b62] transition-colors hover:bg-white/60 hover:text-[#222325] focus-visible:outline-2 focus-visible:outline-[#0d6bde]"
             >
               <svg
                 aria-hidden="true"
@@ -530,7 +616,7 @@ export function DashboardShell({
                 <circle cx="12" cy="12" r="3" />
                 <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z" />
               </svg>
-              <span className="leading-none">Settings</span>
+              <span className="mt-1 leading-[14px]">Settings</span>
             </button>
           </div>
         </aside>
@@ -591,12 +677,12 @@ export function DashboardShell({
           </Link>
         </nav>
 
-        {/* Main Canvas Container (dark seamless frame on /meeting/*, crisp white rounded card elsewhere) */}
+        {/* Main Canvas Container (dark seamless frame on /meeting/*, border-radius 12px white card elsewhere) */}
         <main
           className={`flex min-h-0 min-w-0 flex-1 ${
             isMeetingRoute
               ? "p-1.5 sm:p-2 md:pl-0"
-              : "p-2.5 sm:p-3 md:pl-0"
+              : "p-1.5 md:pt-0 md:pr-0 md:pb-0 md:pl-0"
           }`}
         >
           <div
@@ -606,8 +692,8 @@ export function DashboardShell({
                 : pathname === "/calendar" ||
                     pathname === "/chat" ||
                     pathname === "/contacts"
-                  ? "overflow-hidden rounded-2xl border border-[#EAECEF] bg-white"
-                  : "overflow-y-auto rounded-2xl border border-[#EAECEF] bg-white"
+                  ? "overflow-hidden rounded-tl-xl border-t border-l border-[#eaedf1] bg-white"
+                  : "rounded-tl-xl border-t border-l border-[#eaedf1] bg-white pb-6"
             }`}
           >
             {children}
@@ -713,6 +799,10 @@ export function DashboardShell({
       )}
 
       <JoinMeetingModal open={joinOpen} onClose={() => setJoinOpen(false)} />
+      <ScheduleMeetingModal
+        open={scheduleOpen}
+        onClose={() => setScheduleOpen(false)}
+      />
     </div>
   );
 }

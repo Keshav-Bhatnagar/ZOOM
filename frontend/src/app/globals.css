@@ -1,14 +1,15 @@
 @import "tailwindcss";
 
 :root {
-  --background: #f5f6f8;
+  --background: #f1f4f6;
   --surface: #ffffff;
-  --surface-subtle: #f7f8fa;
-  --foreground: #131619;
-  --foreground-muted: #667080;
-  --border-subtle: #e6e9ee;
-  --zoom-blue: #0b5cff;
-  --zoom-blue-hover: #0047d1;
+  --surface-subtle: #f1f4f6;
+  --foreground: #222325;
+  --foreground-muted: #555b62;
+  --border-subtle: #dfe3e8;
+  --zoom-blue: #0d6bde;
+  --zoom-blue-action: #0e71eb;
+  --zoom-blue-hover: #0b5ed7;
   --zoom-orange: #ff742e;
   --zoom-orange-hover: #e85e19;
   --zoom-green: #0e8a56;
@@ -17,7 +18,7 @@
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
-  --font-sans: var(--font-jakarta), ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", "Liberation Sans", Arial, sans-serif;
   --font-mono: var(--font-jetbrains-mono), ui-monospace, SFMono-Regular, monospace;
 }
 

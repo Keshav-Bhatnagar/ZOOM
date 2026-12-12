@@ -2,7 +2,14 @@
 
 import { useRouter } from "next/navigation";
 import { FormEvent, useEffect, useState } from "react";
-import { getMeeting, joinMeeting } from "@/lib/api";
+import {
+  formatMeetingCode,
+  getMeeting,
+  getRecentMeetings,
+  getUpcomingMeetings,
+  joinMeeting,
+} from "@/lib/api";
+import type { Meeting } from "@/types/meeting";
 
 export function parseMeetingCode(input: string): string {
   const trimmed = input.trim();
@@ -25,19 +32,46 @@ export function JoinMeetingModal({
   const [displayName, setDisplayName] = useState("Alex Johnson");
   const [muteAudio, setMuteAudio] = useState(false);
   const [turnOffVideo, setTurnOffVideo] = useState(false);
+  const [showOptions, setShowOptions] = useState(false);
+  const [dropdownOpen, setDropdownOpen] = useState(false);
+  const [historyMeetings, setHistoryMeetings] = useState<Meeting[]>([]);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
 
   useEffect(() => {
     if (!open) return;
+    const controller = new AbortController();
+    Promise.all([
+      getUpcomingMeetings(controller.signal),
+      getRecentMeetings(controller.signal),
+    ])
+      .then(([upcoming, recent]) => {
+        if (!controller.signal.aborted) {
+          const combined = [...upcoming, ...recent];
+          const seen = new Set<string>();
+          const unique = combined.filter((item) => {
+            if (seen.has(item.meeting_code)) return false;
+            seen.add(item.meeting_code);
+            return true;
+          });
+          setHistoryMeetings(unique.slice(0, 6));
+        }
+      })
+      .catch(() => {});
+
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") onClose();
     };
     document.addEventListener("keydown", onKeyDown);
-    return () => document.removeEventListener("keydown", onKeyDown);
+    return () => {
+      controller.abort();
+      document.removeEventListener("keydown", onKeyDown);
+    };
   }, [open, onClose]);
 
   if (!open) return null;
+
+  const canJoin = rawInput.trim().length > 0 && !submitting;
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -73,116 +107,176 @@ export function JoinMeetingModal({
       role="dialog"
       aria-modal="true"
       aria-labelledby="join-modal-title"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[#0B1221]/50 p-4 backdrop-blur-xs"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 p-4"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-md rounded-2xl border border-[#E2E8F0] bg-white p-6 shadow-xl"
+        className="w-full max-w-[380px] rounded-2xl border border-[#e5e8ec] bg-white p-6 shadow-[0_20px_50px_rgba(0,0,0,0.18)]"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="mb-5 flex items-center justify-between">
-          <h2 id="join-modal-title" className="text-lg font-semibold text-[#131619]">
-            Join Meeting
-          </h2>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close join dialog"
-            className="grid size-8 place-items-center rounded-lg text-[#5B6573] transition-colors hover:bg-[#F4F6F9] hover:text-[#131619]"
-          >
-            <svg
-              aria-hidden="true"
-              className="size-4"
-              viewBox="0 0 20 20"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-            >
-              <path d="M5 5l10 10M15 5 5 15" strokeLinecap="round" />
-            </svg>
-          </button>
-        </div>
+        <h2
+          id="join-modal-title"
+          className="text-[18px] font-bold tracking-[-0.015em] text-[#222325]"
+        >
+          Join Meeting
+        </h2>
 
-        <form onSubmit={handleSubmit} className="space-y-4">
-          <div>
+        <form onSubmit={handleSubmit} className="mt-4">
+          <div className="relative">
             <label
               htmlFor="join-meeting-code"
-              className="mb-1.5 block text-xs font-semibold text-[#374151]"
+              className="mb-1.5 block text-[13px] font-normal text-[#555b62]"
             >
-              Meeting ID or invite link
+              Meeting ID or Personal Link Name
             </label>
-            <input
-              id="join-meeting-code"
-              type="text"
-              required
-              autoFocus
-              placeholder="e.g. 923 846 2779"
-              value={rawInput}
-              onChange={(e) => setRawInput(e.target.value)}
-              className="w-full rounded-lg border border-[#D4DBE4] bg-white px-3.5 py-2.5 font-mono text-sm text-[#131619] placeholder:font-sans placeholder:text-[#7B8694] focus:border-[#0B5CFF] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0B5CFF]/20"
-            />
+            <div className="relative">
+              <input
+                id="join-meeting-code"
+                name="meetingId"
+                type="text"
+                autoFocus
+                placeholder=""
+                value={rawInput}
+                onChange={(e) => {
+                  setRawInput(e.target.value);
+                  setError("");
+                }}
+                className="h-10 w-full rounded-xl border border-[#b7c0cc] bg-white pr-9 pl-3.5 text-[14px] text-[#222325] transition-colors focus:border-[#0d6bde] focus:outline-none"
+              />
+              <button
+                type="button"
+                aria-label="Choose from recent meetings"
+                aria-expanded={dropdownOpen}
+                onClick={() => setDropdownOpen((prev) => !prev)}
+                className="absolute inset-y-0 right-0 grid w-9 place-items-center text-[#555b62] hover:text-[#222325]"
+              >
+                <svg
+                  aria-hidden="true"
+                  className="size-4"
+                  viewBox="0 0 20 20"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.75"
+                >
+                  <path d="m6 8 4 4 4-4" strokeLinecap="round" strokeLinejoin="round" />
+                </svg>
+              </button>
+            </div>
+
+            {dropdownOpen && (
+              <div className="absolute right-0 left-0 z-20 mt-1 overflow-hidden rounded-xl border border-[#e5e8ec] bg-white py-1 shadow-lg">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setRawInput("9238462779");
+                    setDropdownOpen(false);
+                  }}
+                  className="flex w-full items-center justify-between px-3 py-2 text-left text-xs hover:bg-[#f1f4f6]"
+                >
+                  <span className="truncate font-medium text-[#222325]">
+                    Personal Meeting Room
+                  </span>
+                  <span className="shrink-0 font-mono text-[11px] tabular-nums text-[#555b62]">
+                    923 846 2779
+                  </span>
+                </button>
+                {historyMeetings.map((item) => (
+                  <button
+                    key={item.meeting_code}
+                    type="button"
+                    onClick={() => {
+                      setRawInput(item.meeting_code);
+                      setDropdownOpen(false);
+                    }}
+                    className="flex w-full items-center justify-between px-3 py-2 text-left text-xs hover:bg-[#f1f4f6]"
+                  >
+                    <span className="truncate font-medium text-[#222325]">
+                      {item.title}
+                    </span>
+                    <span className="shrink-0 font-mono text-[11px] tabular-nums text-[#555b62]">
+                      {formatMeetingCode(item.meeting_code)}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
 
-          <div>
-            <label
-              htmlFor="join-display-name"
-              className="mb-1.5 block text-xs font-semibold text-[#374151]"
-            >
-              Your name
-            </label>
-            <input
-              id="join-display-name"
-              type="text"
-              required
-              placeholder="Enter your display name"
-              value={displayName}
-              onChange={(e) => setDisplayName(e.target.value)}
-              className="w-full rounded-lg border border-[#D4DBE4] bg-white px-3.5 py-2.5 text-sm text-[#131619] placeholder:text-[#7B8694] focus:border-[#0B5CFF] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0B5CFF]/20"
-            />
-          </div>
-
-          <div className="space-y-2 pt-1">
-            <label className="flex cursor-pointer items-center gap-2.5 text-xs text-[#374151]">
-              <input
-                type="checkbox"
-                checked={muteAudio}
-                onChange={(e) => setMuteAudio(e.target.checked)}
-                className="size-4 rounded border-[#D4DBE4] accent-[#0B5CFF]"
-              />
-              Don&apos;t connect to audio
-            </label>
-            <label className="flex cursor-pointer items-center gap-2.5 text-xs text-[#374151]">
-              <input
-                type="checkbox"
-                checked={turnOffVideo}
-                onChange={(e) => setTurnOffVideo(e.target.checked)}
-                className="size-4 rounded border-[#D4DBE4] accent-[#0B5CFF]"
-              />
-              Turn off my video
-            </label>
-          </div>
+          {showOptions && (
+            <div className="mt-3.5 space-y-2.5 rounded-xl border border-[#e5e8ec] bg-[#fafbfd] p-3">
+              <div>
+                <label
+                  htmlFor="join-display-name"
+                  className="mb-1 block text-xs font-medium text-[#555b62]"
+                >
+                  Your name
+                </label>
+                <input
+                  id="join-display-name"
+                  name="displayName"
+                  type="text"
+                  required
+                  value={displayName}
+                  onChange={(e) => setDisplayName(e.target.value)}
+                  className="h-8 w-full rounded-lg border border-[#d1d5db] bg-white px-2.5 text-xs text-[#222325] focus:border-[#0d6bde] focus:outline-none"
+                />
+              </div>
+              <label className="flex cursor-pointer items-center gap-2 text-xs text-[#222325]">
+                <input
+                  type="checkbox"
+                  checked={muteAudio}
+                  onChange={(e) => setMuteAudio(e.target.checked)}
+                  className="size-3.5 rounded border-[#d1d5db] accent-[#0d6bde]"
+                />
+                Don&apos;t connect to audio
+              </label>
+              <label className="flex cursor-pointer items-center gap-2 text-xs text-[#222325]">
+                <input
+                  type="checkbox"
+                  checked={turnOffVideo}
+                  onChange={(e) => setTurnOffVideo(e.target.checked)}
+                  className="size-3.5 rounded border-[#d1d5db] accent-[#0d6bde]"
+                />
+                Turn off my video
+              </label>
+            </div>
+          )}
 
           {error && (
-            <p role="alert" className="text-xs font-medium text-[#DC2626]">
+            <p role="alert" className="mt-2.5 text-xs font-medium text-[#DC2626]">
               {error}
             </p>
           )}
 
-          <div className="flex justify-end gap-2.5 border-t border-[#EEF2F6] pt-4">
+          <div className="mt-7 flex items-center justify-between gap-2">
             <button
               type="button"
-              onClick={onClose}
-              className="inline-flex min-h-10 items-center whitespace-nowrap rounded-lg border border-[#D4DBE4] bg-white px-4 py-2 text-sm font-medium text-[#131619] transition-colors hover:bg-[#F4F6F9]"
+              onClick={() => setShowOptions((prev) => !prev)}
+              className="text-[12px] font-medium text-[#555b62] hover:text-[#222325]"
             >
-              Cancel
+              {showOptions ? "Hide options" : "Join options"}
             </button>
-            <button
-              type="submit"
-              disabled={submitting}
-              className="inline-flex min-h-10 items-center whitespace-nowrap rounded-lg bg-[#0B5CFF] px-5 py-2 text-sm font-semibold text-white transition-colors hover:bg-[#0047D1] disabled:opacity-60"
-            >
-              {submitting ? "Joining…" : "Join"}
-            </button>
+
+            <div className="flex items-center gap-2.5">
+              <button
+                type="button"
+                onClick={onClose}
+                className="inline-flex h-8 items-center whitespace-nowrap rounded-lg bg-[#f1f4f6] px-4 text-[13px] font-medium text-[#0d6bde] transition-colors hover:bg-[#e5eaef]"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={!canJoin}
+                className={`inline-flex h-8 items-center whitespace-nowrap rounded-lg px-4 text-[13px] font-semibold transition-colors ${
+                  canJoin
+                    ? "bg-[#0d6bde] text-white hover:bg-[#0b5ed7]"
+                    : "cursor-not-allowed bg-[#f1f4f6] text-[#9aa3af]"
+                }`}
+              >
+                {submitting ? "Joining…" : "Join"}
+              </button>
+            </div>
           </div>
         </form>
       </div>

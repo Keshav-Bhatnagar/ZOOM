@@ -27,14 +27,14 @@ export function ClockCard() {
   }, []);
 
   return (
-    <section aria-label="Local date and time" className="text-center">
+    <section aria-label="Local date and time" className="mb-7 mt-4 text-center sm:mt-6">
       <time
         dateTime={now?.toISOString()}
-        className="block text-[44px] font-semibold leading-tight tracking-tight tabular-nums text-[#232333] sm:text-[52px]"
+        className="block text-[40px] font-semibold leading-[40px] tracking-[0.37px] tabular-nums text-[#232333]"
       >
         {now ? clockFormat.format(now) : "--:--"}
       </time>
-      <p className="mt-1 min-h-5 text-sm font-normal text-[#667080]">
+      <p className="mt-2 min-h-5 text-base font-normal leading-5 text-[#040413]/56">
         {now ? dateFormat.format(now) : ""}
       </p>
     </section>

@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { JoinMeetingModal } from "@/components/JoinMeetingModal";
+import { ScheduleMeetingModal } from "@/components/ScheduleMeetingModal";
 import { createInstantMeeting, formatMeetingCode } from "@/lib/api";
 
 const PERSONAL_MEETING_ID = "9238462779";
@@ -14,6 +15,7 @@ export function MeetingActions() {
   );
   const [startError, setStartError] = useState("");
   const [showJoin, setShowJoin] = useState(false);
+  const [showSchedule, setShowSchedule] = useState(false);
   const [newMenuOpen, setNewMenuOpen] = useState(false);
   const [copiedPmi, setCopiedPmi] = useState(false);
   const [todayNumber, setTodayNumber] = useState("12");
@@ -77,10 +79,10 @@ export function MeetingActions() {
   }
 
   return (
-    <section id="host" aria-label="Meeting quick actions" className="mt-8">
-      {/* Iconic 3-Button Centered Row matching latest app.zoom.us/wc/home */}
-      <div className="relative flex items-start justify-center gap-4 sm:gap-12">
-        {/* 1. New meeting (Orange squircle + dropdown chevron) */}
+    <section id="host" aria-label="Meeting quick actions" className="mb-6">
+      {/* Iconic 3-Button Centered Row matching app.zoom.us/wc/home */}
+      <div className="relative mx-auto flex max-w-[340px] items-start justify-center gap-8 sm:gap-12">
+        {/* 1. New meeting (Orange #ff742e 56px squircle + dropdown chevron) */}
         <div className="flex flex-col items-center sm:relative" ref={dropdownRef}>
           <button
             type="button"
@@ -88,33 +90,48 @@ export function MeetingActions() {
             aria-busy={creatingMode !== null}
             disabled={creatingMode !== null}
             onClick={() => startMeeting("instant")}
-            className="group flex flex-col items-center focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#0B5CFF] disabled:cursor-wait"
+            className="group flex flex-col items-center focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#0e71eb] disabled:cursor-wait"
           >
-            <span className="grid size-[58px] place-items-center rounded-[18px] bg-[#FF742E] text-white transition-transform duration-150 group-hover:-translate-y-0.5 group-hover:bg-[#E85E19]">
+            <span className="grid size-14 place-items-center rounded-[18px] bg-[#ff742e] text-white transition-transform duration-150 group-hover:-translate-y-0.5 group-hover:bg-[#e85e19]">
               <svg
                 aria-hidden="true"
-                width="26"
-                height="26"
+                width="28"
+                height="28"
                 viewBox="0 0 24 24"
-                fill="currentColor"
+                fill="none"
               >
-                <rect x="2.5" y="6" width="13.5" height="12" rx="3" />
-                <path d="M17.2 9.6 21.5 7v10l-4.3-2.6V9.6Z" />
+                <path
+                  d="M15.5 7.5A2.5 2.5 0 0 1 18 10v.85l2.85-1.75A.95.95 0 0 1 22.25 9.9v4.2a.95.95 0 0 1-1.4.8L18 13.15V14a2.5 2.5 0 0 1-2.5 2.5h-11A2.5 2.5 0 0 1 2 14v-4a2.5 2.5 0 0 1 2.5-2.5h11Z"
+                  fill="currentColor"
+                />
+                <path
+                  d="M5 19 19 5"
+                  stroke="#ff742e"
+                  strokeWidth="3.6"
+                  strokeLinecap="round"
+                />
+                <path
+                  d="M5 19 19 5"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                />
               </svg>
             </span>
           </button>
 
           <button
             type="button"
+            aria-label="New meeting options"
             disabled={creatingMode !== null}
             aria-expanded={newMenuOpen}
             onClick={() => setNewMenuOpen((prev) => !prev)}
-            className="mt-2 inline-flex items-center gap-0.5 whitespace-nowrap rounded-md px-1.5 py-0.5 text-[13px] font-medium text-[#525A66] transition-colors hover:bg-[#F2F4F7] hover:text-[#131619]"
+            className="mt-2.5 inline-flex items-center gap-0.5 whitespace-nowrap rounded-md px-1.5 py-0.5 text-[13px] font-normal leading-4 text-[#555b62] transition-colors hover:bg-[#f1f4f6] hover:text-[#222325]"
           >
             <span role="status">{creatingMode ? "Starting…" : "New meeting"}</span>
             <svg
               aria-hidden="true"
-              className="size-3.5 text-[#667080]"
+              className="size-4 text-[#040413]/56"
               viewBox="0 0 20 20"
               fill="none"
               stroke="currentColor"
@@ -164,52 +181,53 @@ export function MeetingActions() {
           )}
         </div>
 
-        {/* 2. Join (Blue squircle) */}
+        {/* 2. Join (Blue #0e71eb 56px squircle) */}
         <button
           id="join"
           type="button"
           onClick={() => setShowJoin(true)}
-          className="group flex flex-col items-center focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#0B5CFF]"
+          className="group flex flex-col items-center focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#0e71eb]"
         >
-          <span className="grid size-[58px] place-items-center rounded-[18px] bg-[#0B5CFF] text-white transition-transform duration-150 group-hover:-translate-y-0.5 group-hover:bg-[#0047D1]">
+          <span className="grid size-14 place-items-center rounded-[18px] bg-[#0e71eb] text-white transition-transform duration-150 group-hover:-translate-y-0.5 group-hover:bg-[#0b5ed7]">
             <svg
               aria-hidden="true"
-              width="25"
-              height="25"
+              width="28"
+              height="28"
               viewBox="0 0 24 24"
               fill="none"
             >
               <rect x="3.5" y="3.5" width="17" height="17" rx="4.5" fill="currentColor" />
               <path
                 d="M12 8v8M8 12h8"
-                stroke="#0B5CFF"
+                stroke="#0e71eb"
                 strokeWidth="2.4"
                 strokeLinecap="round"
               />
             </svg>
           </span>
-          <span className="mt-2 whitespace-nowrap py-0.5 text-[13px] font-medium text-[#525A66] group-hover:text-[#131619]">
+          <span className="mt-2.5 whitespace-nowrap py-0.5 text-[13px] font-normal leading-4 text-[#555b62] group-hover:text-[#222325]">
             Join
           </span>
         </button>
 
-        {/* 3. Schedule (Blue squircle with live date number) */}
-        <Link
-          href="/schedule"
-          className="group flex flex-col items-center focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#0B5CFF]"
+        {/* 3. Schedule (Blue #0e71eb 56px squircle with live date number) */}
+        <button
+          type="button"
+          onClick={() => setShowSchedule(true)}
+          className="group flex flex-col items-center focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#0e71eb]"
         >
-          <span className="grid size-[58px] place-items-center rounded-[18px] bg-[#0B5CFF] text-white transition-transform duration-150 group-hover:-translate-y-0.5 group-hover:bg-[#0047D1]">
-            <span className="flex size-[25px] flex-col items-center justify-between overflow-hidden rounded-[6px] bg-white pb-0.5 text-[#0B5CFF]">
-              <span className="h-[6px] w-full bg-[#0B5CFF]/25" />
+          <span className="grid size-14 place-items-center rounded-[18px] bg-[#0e71eb] text-white transition-transform duration-150 group-hover:-translate-y-0.5 group-hover:bg-[#0b5ed7]">
+            <span className="flex size-[25px] flex-col items-center justify-between overflow-hidden rounded-[6px] bg-white pb-0.5 text-[#0e71eb]">
+              <span className="h-[6px] w-full bg-[#0e71eb]/25" />
               <span className="text-[11px] font-bold leading-none tabular-nums">
                 {todayNumber}
               </span>
             </span>
           </span>
-          <span className="mt-2 whitespace-nowrap py-0.5 text-[13px] font-medium text-[#525A66] group-hover:text-[#131619]">
+          <span className="mt-2.5 whitespace-nowrap py-0.5 text-[13px] font-normal leading-4 text-[#555b62] group-hover:text-[#222325]">
             Schedule
           </span>
-        </Link>
+        </button>
       </div>
 
       {startError && (
@@ -218,79 +236,86 @@ export function MeetingActions() {
         </p>
       )}
 
-      {/* 3 Quick-Access Cards matching Screenshot 1 (Recordings / Summaries / My Notes slot) */}
-      <div className="mt-8 grid grid-cols-1 gap-3 sm:grid-cols-3">
+      {/* 3 Quick-Access Shortcut Cards matching app.zoom.us/wc/home */}
+      <div className="mt-7 grid grid-cols-1 gap-3.5 sm:grid-cols-3">
         <Link
           href={`/meeting/${PERSONAL_MEETING_ID}?name=${encodeURIComponent(DEFAULT_USER_NAME)}`}
-          className="flex items-center gap-3 rounded-xl border border-[#E6E9EE] bg-white px-4 py-3.5 transition-colors hover:border-[#CFD6DF] hover:bg-[#FAFBFD]"
+          className="flex h-14 items-center gap-3 rounded-2xl border border-[#dfe3e8] bg-white px-4 py-2 transition-colors hover:border-[#c6cdd6] hover:bg-[#f8fafc]"
         >
-          <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-[#FFF0F2] text-[#E11D48]">
+          <span className="grid size-8 shrink-0 place-items-center rounded-[10px] bg-[#fff0f3] text-[#e11d48]">
             <svg
               aria-hidden="true"
-              className="size-4"
+              className="size-[18px]"
               viewBox="0 0 24 24"
               fill="none"
               stroke="currentColor"
-              strokeWidth="2"
+              strokeWidth="1.9"
             >
               <circle cx="12" cy="12" r="8" />
-              <circle cx="12" cy="12" r="3" fill="currentColor" />
+              <circle cx="12" cy="12" r="3.2" fill="currentColor" stroke="none" />
             </svg>
           </span>
-          <span className="truncate text-[13px] font-semibold text-[#131619]">
+          <span className="truncate text-[14px] font-medium tracking-[-0.1px] text-[#222325]">
             Personal Room
           </span>
         </Link>
 
         <Link
           href="/calendar"
-          className="flex items-center gap-3 rounded-xl border border-[#E6E9EE] bg-white px-4 py-3.5 transition-colors hover:border-[#CFD6DF] hover:bg-[#FAFBFD]"
+          className="flex h-14 items-center gap-3 rounded-2xl border border-[#dfe3e8] bg-white px-4 py-2 transition-colors hover:border-[#c6cdd6] hover:bg-[#f8fafc]"
         >
-          <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-[#EEF4FF] text-[#0B5CFF]">
+          <span className="grid size-8 shrink-0 place-items-center rounded-[10px] bg-[linear-gradient(135deg,#eef6ff_0%,#f3ebff_100%)] text-[#5b6ef5]">
             <svg
               aria-hidden="true"
-              className="size-4"
+              className="size-[18px]"
               viewBox="0 0 24 24"
               fill="none"
               stroke="currentColor"
-              strokeWidth="2"
+              strokeWidth="1.8"
               strokeLinecap="round"
               strokeLinejoin="round"
             >
-              <rect x="4" y="5" width="16" height="15" rx="2" />
-              <path d="M8 3v4m8-4v4M4 10h16" />
+              <rect x="4" y="5" width="15" height="15" rx="3" />
+              <path d="M8 3v3m7-3v3M4 10h15" />
+              <path d="M18 15v4m-2-2h4" stroke="#8b5cf6" strokeWidth="2" />
             </svg>
           </span>
-          <span className="truncate text-[13px] font-semibold text-[#131619]">
+          <span className="truncate text-[14px] font-medium tracking-[-0.1px] text-[#222325]">
             Calendar
           </span>
         </Link>
 
         <Link
           href="/chat"
-          className="flex items-center gap-3 rounded-xl border border-[#E6E9EE] bg-white px-4 py-3.5 transition-colors hover:border-[#CFD6DF] hover:bg-[#FAFBFD]"
+          className="flex h-14 items-center gap-3 rounded-2xl border border-[#dfe3e8] bg-white px-4 py-2 transition-colors hover:border-[#c6cdd6] hover:bg-[#f8fafc]"
         >
-          <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-[#F3EEFF] text-[#6D28D9]">
+          <span className="grid size-8 shrink-0 place-items-center rounded-[10px] bg-[linear-gradient(135deg,#ecfeff_0%,#f5f0ff_100%)] text-[#7c3aed]">
             <svg
               aria-hidden="true"
-              className="size-4"
+              className="size-[18px]"
               viewBox="0 0 24 24"
               fill="none"
               stroke="currentColor"
-              strokeWidth="2"
+              strokeWidth="1.8"
               strokeLinecap="round"
               strokeLinejoin="round"
             >
-              <path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5Z" />
+              <path d="M13 19h7" stroke="#60a5fa" />
+              <path d="M16.2 4.3a2.1 2.1 0 0 1 3 3L8.5 18l-4 1 1-4L16.2 4.3Z" />
+              <path d="M7 6v3M5.5 7.5h3" stroke="#8b5cf6" strokeWidth="1.7" />
             </svg>
           </span>
-          <span className="truncate text-[13px] font-semibold text-[#131619]">
+          <span className="truncate text-[14px] font-medium tracking-[-0.1px] text-[#222325]">
             My Notes
           </span>
         </Link>
       </div>
 
       <JoinMeetingModal open={showJoin} onClose={() => setShowJoin(false)} />
+      <ScheduleMeetingModal
+        open={showSchedule}
+        onClose={() => setShowSchedule(false)}
+      />
     </section>
   );
 }

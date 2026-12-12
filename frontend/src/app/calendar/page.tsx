@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
+import { ScheduleMeetingModal } from "@/components/ScheduleMeetingModal";
 import { WorkspacePanel } from "@/components/WorkspacePanel";
 import { getRecentMeetings, getUpcomingMeetings } from "@/lib/api";
 import type { Meeting } from "@/types/meeting";
@@ -76,6 +77,10 @@ export default function CalendarPage() {
   const [viewMode, setViewMode] = useState<ViewMode>("workweek");
   const [filter, setFilter] = useState<StatusFilter>("all");
   const [showPersonalCal, setShowPersonalCal] = useState(true);
+  const [showBanner, setShowBanner] = useState(true);
+  const [scheduleOpen, setScheduleOpen] = useState(false);
+  const [scheduleDate, setScheduleDate] = useState<string | undefined>();
+  const [scheduleTime, setScheduleTime] = useState<string | undefined>();
   const [state, setState] = useState<CalendarState>({ status: "loading" });
   const [attempt, setAttempt] = useState(0);
   const scrollRef = useRef<HTMLDivElement | null>(null);
@@ -98,6 +103,12 @@ export default function CalendarPage() {
       scrollRef.current.scrollTop = targetHour * ROW_HEIGHT;
     }
   }, [hasSelectedDate]);
+
+  useEffect(() => {
+    const onUpdated = () => setAttempt((prev) => prev + 1);
+    window.addEventListener("zoom:meetings-updated", onUpdated);
+    return () => window.removeEventListener("zoom:meetings-updated", onUpdated);
+  }, []);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -152,50 +163,104 @@ export default function CalendarPage() {
     );
   }
 
-  return (
-    <WorkspacePanel
-      sidebarWidth="md:grid-cols-[15.5rem_minmax(0,1fr)]"
-      sidebar={
-        <div className="flex flex-1 flex-col gap-5">
-          {/* Top Row: Schedule Link + Blue Circular "+" Button (Screenshot 3) */}
-          <div className="flex items-center justify-between gap-2">
-            <Link
-              href="/schedule"
-              className="inline-flex items-center gap-2 text-xs font-semibold text-[#0B5CFF] hover:underline"
-            >
-              <svg
-                aria-hidden="true"
-                className="size-4"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.8"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              >
-                <rect x="4" y="5" width="16" height="15" rx="2" />
-                <path d="M8 3v4m8-4v4M4 10h16" />
-              </svg>
-              Schedule meeting
-            </Link>
+  function openScheduleModal(day?: Date, hour?: number) {
+    if (day !== undefined && hour !== undefined) {
+      const y = day.getFullYear();
+      const m = String(day.getMonth() + 1).padStart(2, "0");
+      const d = String(day.getDate()).padStart(2, "0");
+      setScheduleDate(`${y}-${m}-${d}`);
+      setScheduleTime(`${String(hour).padStart(2, "0")}:00`);
+    } else {
+      setScheduleDate(undefined);
+      setScheduleTime(undefined);
+    }
+    setScheduleOpen(true);
+  }
 
-            <Link
-              href="/schedule"
-              aria-label="Schedule new meeting"
-              className="grid size-8 shrink-0 place-items-center rounded-full bg-[#0B5CFF] text-white transition-colors hover:bg-[#0047D1]"
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      {showBanner && (
+        <div className="mx-4 mt-3 mb-1 flex items-center gap-2.5 rounded-lg border border-[#a8ccf8] bg-[#f2f8ff] px-3.5 py-2 text-[13px] text-[#222325]">
+          <svg
+            aria-hidden="true"
+            className="size-4 shrink-0 text-[#0d6bde]"
+            viewBox="0 0 20 20"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.75"
+          >
+            <circle cx="10" cy="10" r="7.5" />
+            <path d="M10 9v4.5M10 6.25h.01" strokeLinecap="round" />
+          </svg>
+          <p className="min-w-0 flex-1">
+            You haven&apos;t connected your calendar yet.{" "}
+            <button
+              type="button"
+              onClick={() => openScheduleModal()}
+              className="text-[#0d6bde] hover:underline"
             >
-              <svg
-                aria-hidden="true"
-                className="size-4"
-                viewBox="0 0 20 20"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2.2"
+              Connect now
+            </button>{" "}
+            to manage all your meetings and events in one place.
+          </p>
+          <button
+            type="button"
+            aria-label="Dismiss calendar notice"
+            onClick={() => setShowBanner(false)}
+            className="grid size-5 shrink-0 place-items-center rounded text-[#555b62] hover:bg-[#e1eefe] hover:text-[#222325]"
+          >
+            <svg aria-hidden="true" className="size-3.5" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.8">
+              <path d="m6 6 8 8M14 6l-8 8" strokeLinecap="round" />
+            </svg>
+          </button>
+        </div>
+      )}
+
+      <WorkspacePanel
+        sidebarWidth="md:grid-cols-[15.5rem_minmax(0,1fr)]"
+        sidebar={
+          <div className="flex flex-1 flex-col gap-5">
+            {/* Top Row: Schedule Link + Blue Circular "+" Button matching app.zoom.us/wc/calendar */}
+            <div className="flex items-center justify-between gap-2">
+              <button
+                type="button"
+                onClick={() => openScheduleModal()}
+                className="inline-flex items-center gap-2 text-xs font-semibold text-[#0d6bde] hover:underline"
               >
-                <path d="M10 4.5v11M4.5 10h11" strokeLinecap="round" />
-              </svg>
-            </Link>
-          </div>
+                <svg
+                  aria-hidden="true"
+                  className="size-4"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.8"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                >
+                  <rect x="4" y="5" width="16" height="15" rx="2" />
+                  <path d="M8 3v4m8-4v4M4 10h16" />
+                </svg>
+                Schedule meeting
+              </button>
+
+              <button
+                type="button"
+                aria-label="Schedule new meeting"
+                onClick={() => openScheduleModal()}
+                className="grid size-8 shrink-0 place-items-center rounded-full bg-[#0d6bde] text-white transition-colors hover:bg-[#0b5ed7]"
+              >
+                <svg
+                  aria-hidden="true"
+                  className="size-4"
+                  viewBox="0 0 20 20"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2.2"
+                >
+                  <path d="M10 4.5v11M4.5 10h11" strokeLinecap="round" />
+                </svg>
+              </button>
+            </div>
 
           {/* Interactive Mini Month Calendar (Screenshot 3) */}
           <div>
@@ -367,6 +432,8 @@ export default function CalendarPage() {
           </button>
 
           <select
+            id="calendar-event-filter"
+            name="eventFilter"
             aria-label="Filter calendar events"
             value={filter}
             onChange={(e) => setFilter(e.target.value as StatusFilter)}
@@ -378,6 +445,8 @@ export default function CalendarPage() {
           </select>
 
           <select
+            id="calendar-view-mode"
+            name="viewMode"
             aria-label="Calendar view"
             value={viewMode}
             onChange={(e) => setViewMode(e.target.value as ViewMode)}
@@ -480,10 +549,13 @@ export default function CalendarPage() {
                 className="relative border-r border-[#F0F2F5] last:border-r-0"
               >
                 {HOURS.map((hour) => (
-                  <div
+                  <button
                     key={hour}
+                    type="button"
+                    aria-label={`Schedule at ${formatHour(hour)}`}
+                    onClick={() => openScheduleModal(day, hour)}
                     style={{ height: `${ROW_HEIGHT}px` }}
-                    className="border-b border-[#F3F5F8]"
+                    className="block w-full border-b border-[#F3F5F8] text-left transition-colors hover:bg-[#f2f8ff]/60"
                   />
                 ))}
 
@@ -527,6 +599,14 @@ export default function CalendarPage() {
           })}
         </div>
       </div>
-    </WorkspacePanel>
+      </WorkspacePanel>
+
+      <ScheduleMeetingModal
+        open={scheduleOpen}
+        onClose={() => setScheduleOpen(false)}
+        initialDate={scheduleDate}
+        initialStartTime={scheduleTime}
+      />
+    </div>
   );
 }
