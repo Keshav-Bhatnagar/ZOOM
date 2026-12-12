@@ -21,29 +21,77 @@ function SettingToggle({ label, checked, onChange }: {
 
 function MicrophoneMeter({ stream }: { stream: MediaStream | null }) {
   const meter = useRef<HTMLMeterElement>(null);
+  const stopTest = useRef<(() => void) | null>(null);
+  const [test, setTest] = useState<{
+    stream: MediaStream;
+    status: "testing" | "heard" | "silent" | "error";
+  } | null>(null);
+  const track = stream?.getAudioTracks()[0];
+  const status = test?.stream === stream ? test?.status : undefined;
 
-  useEffect(() => {
+  useEffect(() => () => stopTest.current?.(), [stream]);
+
+  function testMicrophone() {
     if (!stream || !meter.current) return;
+    stopTest.current?.();
     const element = meter.current;
-    const context = new AudioContext();
-    const source = context.createMediaStreamSource(stream);
-    const analyser = context.createAnalyser();
-    const samples = new Float32Array(analyser.fftSize);
-    source.connect(analyser);
-    const timer = window.setInterval(() => {
-      analyser.getFloatTimeDomainData(samples);
-      const rms = Math.sqrt(samples.reduce((sum, value) => sum + value * value, 0) / samples.length);
-      element.value = Math.min(1, rms * 4);
-    }, 80);
-    return () => {
-      window.clearInterval(timer);
+    let context: AudioContext | undefined;
+    let interval: number | undefined;
+    let deadline: number | undefined;
+    let detectedSound = false;
+    function stop() {
+      window.clearInterval(interval);
+      window.clearTimeout(deadline);
       element.value = 0;
-      source.disconnect();
-      void context.close();
-    };
-  }, [stream]);
+      if (context && context.state !== "closed") void context.close().catch(() => {});
+      stopTest.current = null;
+    }
+    stopTest.current = stop;
+    setTest({ stream, status: "testing" });
 
-  return <label className="grid gap-1 text-sm text-zinc-300">Microphone level<meter ref={meter} min={0} max={1} className="w-full" /></label>;
+    try {
+      context = new AudioContext();
+      const source = context.createMediaStreamSource(stream);
+      const analyser = context.createAnalyser();
+      const silentOutput = context.createGain();
+      silentOutput.gain.value = 0;
+      source.connect(analyser).connect(silentOutput).connect(context.destination);
+      const samples = new Float32Array(analyser.fftSize);
+      void context.resume().catch(() => {
+        if (stopTest.current !== stop) return;
+        stop();
+        setTest({ stream, status: "error" });
+      });
+      interval = window.setInterval(() => {
+        analyser.getFloatTimeDomainData(samples);
+        const rms = Math.sqrt(samples.reduce((sum, value) => sum + value * value, 0) / samples.length);
+        element.value = Math.min(1, rms * 8);
+        if (rms >= 0.003) detectedSound = true;
+      }, 80);
+      deadline = window.setTimeout(() => {
+        const result = context?.state !== "running" ? "error" : detectedSound ? "heard" : "silent";
+        stop();
+        setTest({ stream, status: result });
+      }, 5000);
+    } catch {
+      stop();
+      setTest({ stream, status: "error" });
+    }
+  }
+
+  return (
+    <div className="grid gap-2">
+      {track?.label && <p className="text-xs text-zinc-300">Active input: {track.label}</p>}
+      <label className="grid gap-1 text-sm text-zinc-300">Microphone level<meter ref={meter} min={0} max={1} className="w-full" /></label>
+      <button type="button" onClick={testMicrophone} disabled={!stream || status === "testing"} className="justify-self-start rounded-lg border border-zinc-600 px-3 py-2 text-sm hover:bg-white/10 disabled:opacity-60">Test microphone</button>
+      <div role="status" className="text-xs text-zinc-300">
+        {status === "testing" && "Speak normally for five seconds."}
+        {status === "heard" && "Microphone input detected."}
+        {status === "silent" && "No microphone input detected. Try the other microphone or check your Windows input volume."}
+        {status === "error" && "Couldn’t measure microphone input. Try again in a regular browser tab."}
+      </div>
+    </div>
+  );
 }
 
 export function MeetingSettings({

@@ -1,7 +1,11 @@
 "use client";
 
 import { useParams, useRouter, useSearchParams } from "next/navigation";
-import { FormEvent, Suspense, useEffect, useRef, useState } from "react";
+import { FormEvent, Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { HostToolsPanel, type HostSettings } from "@/components/HostToolsPanel";
+import { ScreenShareStage } from "@/components/ScreenShareStage";
+import { WhiteboardModal } from "@/components/WhiteboardModal";
+import { useWebRTC } from "@/lib/useWebRTC";
 import {
   admitParticipant,
   endMeeting,
@@ -54,10 +58,11 @@ function MeetingRoomContent() {
   const router = useRouter();
   const code = params.code;
   const initialName = searchParams.get("name");
-  const screenRef = useRef<HTMLVideoElement | null>(null);
   const screenStreamRef = useRef<MediaStream | null>(null);
+  const [screenStream, setScreenStream] = useState<MediaStream | null>(null);
 
   const [meeting, setMeeting] = useState<Meeting | null>(null);
+  const [meetingLoaded, setMeetingLoaded] = useState(false);
   const [participants, setParticipants] = useState<Participant[]>([]);
   const [displayName, setDisplayName] = useState(initialName || "");
   const [joined, setJoined] = useState(Boolean(initialName));
@@ -68,7 +73,20 @@ function MeetingRoomContent() {
   const [cameraId, setCameraId] = useState("");
   const [microphoneId, setMicrophoneId] = useState("");
   const [speakerId, setSpeakerId] = useState("");
-  const mediaReady = joined && initialPreferences !== null;
+  const isHostValue =
+    (meeting?.host?.name || "Alex Johnson").toLowerCase() ===
+    (displayName || "").toLowerCase();
+  const myParticipantRecord = participants.find(
+    (p) => p.display_name.toLowerCase() === (displayName || "").toLowerCase()
+  );
+  const isWaitingGuestValue =
+    !isHostValue &&
+    joined &&
+    (!meetingLoaded || myParticipantRecord?.status !== "admitted");
+  const isHost = isHostValue;
+  const isWaitingGuest = isWaitingGuestValue;
+
+  const mediaReady = joined && meetingLoaded && !isWaitingGuestValue && initialPreferences !== null;
   const microphone = useMeetingMedia("audio", mediaReady, {
     startEnabled: initialPreferences !== null && !initialPreferences.muteOnJoin,
     deviceId: microphoneId,
@@ -88,19 +106,58 @@ function MeetingRoomContent() {
   const [captionText, setCaptionText] = useState("");
   const [statusBanner, setStatusBanner] = useState("");
   const [isSpeaking, setIsSpeaking] = useState(false);
+  const [audioBlocked, setAudioBlocked] = useState(false);
+  const [signalingFailed, setSignalingFailed] = useState(false);
+  const remoteAudioRefs = useRef<Map<string, HTMLAudioElement>>(new Map());
   const [whiteboardOpen, setWhiteboardOpen] = useState(false);
-  const [wbColor, setWbColor] = useState("#0B5CFF");
-  const wbCanvasRef = useRef<HTMLCanvasElement | null>(null);
-  const wbDrawingRef = useRef(false);
   const [recording, setRecording] = useState(false);
   const recorderRef = useRef<MediaRecorder | null>(null);
   const chunksRef = useRef<Blob[]>([]);
   const wsRef = useRef<WebSocket | null>(null);
+  const [sharingMode, setSharingMode] = useState<"screen" | "board" | null>(null);
+  const [shareAudio, setShareAudio] = useState(true);
+  const [sharePrompt, setSharePrompt] = useState(searchParams.get("share") === "1");
+  const { remoteStreams, handleSignal, announceReady, sendBye, reconnectMedia } = useWebRTC(
+    wsRef,
+    screenStream ?? camera.stream,
+    microphone.stream,
+    joined && meetingLoaded && !isWaitingGuestValue,
+    displayName || "Guest",
+    Boolean(screenStream) || camOn,
+    micOn,
+    Boolean(screenStream)
+  );
+  const handleSignalRef = useRef(handleSignal);
+  const announceReadyRef = useRef(announceReady);
+  const myParticipantIdRef = useRef<number | undefined>(undefined);
+  const isWaitingGuestRef = useRef(isWaitingGuestValue);
+
+  const myParticipantId = participants.find(
+    (p) => p.display_name.toLowerCase() === (displayName || "").toLowerCase()
+  )?.id;
+
+  useEffect(() => {
+    handleSignalRef.current = handleSignal;
+    announceReadyRef.current = announceReady;
+    myParticipantIdRef.current = myParticipantId;
+    isWaitingGuestRef.current = isWaitingGuestValue;
+  }, [handleSignal, announceReady, myParticipantId, isWaitingGuestValue]);
+  const [endConfirmOpen, setEndConfirmOpen] = useState(false);
   const [activePopover, setActivePopover] = useState<
-    "info" | "notes" | "view" | "more" | "react" | "audio" | "video" | null
+    | "info"
+    | "notes"
+    | "view"
+    | "more"
+    | "react"
+    | "share"
+    | "audio"
+    | "video"
+    | "participants-more"
+    | null
   >(null);
   const [viewMode, setViewMode] = useState<"speaker" | "gallery">("gallery");
   const [hideSelfView, setHideSelfView] = useState(false);
+  const [hideNonVideo, setHideNonVideo] = useState(false);
   const [activeReaction, setActiveReaction] = useState<{
     id: number;
     emoji: string;
@@ -135,11 +192,24 @@ function MeetingRoomContent() {
   }
 
   useEffect(() => {
-    function closePopover(event: KeyboardEvent) {
-      if (event.key === "Escape") setActivePopover(null);
+    function closeOnEsc(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        setActivePopover(null);
+        setEndConfirmOpen(false);
+      }
     }
-    document.addEventListener("keydown", closePopover);
-    return () => document.removeEventListener("keydown", closePopover);
+    function closeOnOutside(event: MouseEvent) {
+      const target = event.target as HTMLElement | null;
+      if (target && !target.closest("[data-popover-root]")) {
+        setActivePopover(null);
+      }
+    }
+    document.addEventListener("keydown", closeOnEsc);
+    document.addEventListener("mousedown", closeOnOutside);
+    return () => {
+      document.removeEventListener("keydown", closeOnEsc);
+      document.removeEventListener("mousedown", closeOnOutside);
+    };
   }, []);
 
   useEffect(() => {
@@ -155,402 +225,37 @@ function MeetingRoomContent() {
       .then((data) => {
         setMeeting(data);
         setParticipants(data.participants || []);
+        setMeetingLoaded(true);
       })
       .catch((err) =>
         setError(err instanceof Error ? err.message : "Meeting not found")
       );
   }, [code]);
 
+  // If a guest arrives via direct ?name=... URL without joining first, enroll them in Waiting Room
   useEffect(() => {
-    if (!joined || !captionsOn) {
-      setCaptionText("");
-      return;
-    }
-    const SpeechRecognition =
-      (window as unknown as { SpeechRecognition?: new () => unknown; webkitSpeechRecognition?: new () => unknown })
-        .SpeechRecognition ||
-      (window as unknown as { webkitSpeechRecognition?: new () => unknown })
-        .webkitSpeechRecognition;
-    if (!SpeechRecognition) {
-      setCaptionText("Live captions are not supported in this browser.");
-      return;
-    }
-    const recognition = new SpeechRecognition() as {
-      continuous: boolean;
-      interimResults: boolean;
-      lang: string;
-      onresult: ((e: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null;
-      start: () => void;
-      stop: () => void;
-    };
-    recognition.continuous = true;
-    recognition.interimResults = true;
-    recognition.lang = "en-US";
-    recognition.onresult = (event) => {
-      const last = event.results[event.results.length - 1];
-      if (last && last[0]) {
-        setCaptionText(last[0].transcript);
-      }
-    };
-    try {
-      recognition.start();
-    } catch {
-      setCaptionText("Could not start speech recognition.");
-    }
-    return () => {
-      try {
-        recognition.stop();
-      } catch {
-        // ignore
-      }
-    };
-  }, [joined, captionsOn]);
-
-  useEffect(() => {
-    if (!joined || !micOn) {
-      setIsSpeaking(false);
-      return;
-    }
-    const activeStream = microphone.stream;
-    if (!activeStream || activeStream.getAudioTracks().length === 0) return;
-
-    let rafId = 0;
-    let ctx: AudioContext | null = null;
-    try {
-      ctx = new AudioContext();
-      const source = ctx.createMediaStreamSource(activeStream);
-      const analyser = ctx.createAnalyser();
-      analyser.fftSize = 256;
-      source.connect(analyser);
-      const data = new Uint8Array(analyser.frequencyBinCount);
-
-      const checkVolume = () => {
-        analyser.getByteFrequencyData(data);
-        const avg = data.reduce((sum, v) => sum + v, 0) / data.length;
-        setIsSpeaking(avg > 15);
-        rafId = requestAnimationFrame(checkVolume);
-      };
-      checkVolume();
-    } catch {
-      // ignore if AudioContext is blocked
-    }
-    return () => {
-      cancelAnimationFrame(rafId);
-      ctx?.close().catch(() => {});
-    };
-  }, [joined, micOn]);
+    if (!joined || !meetingLoaded || isHostValue || myParticipantRecord) return;
+    const name = (displayName || "Guest").trim();
+    joinMeeting(code, name)
+      .then(() => getParticipants(code))
+      .then(setParticipants)
+      .catch(() => {});
+  }, [code, joined, meetingLoaded, isHostValue, myParticipantRecord, displayName]);
 
   useEffect(() => {
     if (!joined) return;
-    const apiBase = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
-    const wsUrl = apiBase.replace(/^http/, "ws") + `/ws/meetings/${code}`;
-    const ws = new WebSocket(wsUrl);
-    wsRef.current = ws;
-
-    ws.onmessage = (event) => {
-      try {
-        const msg = JSON.parse(event.data);
-        if (msg.type === "chat" && msg.sender && msg.text) {
-          setMessages((prev) => [
-            ...prev,
-            { sender: msg.sender, text: msg.text },
-          ]);
-        } else if (
-          msg.type === "participant-admitted" ||
-          msg.type === "participant-removed" ||
-          msg.type === "participant-joined" ||
-          msg.type === "mute-all"
-        ) {
-          getParticipants(code).then(setParticipants).catch(() => {});
-        }
-      } catch {
-        // ignore malformed ws frames
-      }
-    };
-
-    return () => {
-      ws.close();
-      wsRef.current = null;
-    };
+    getParticipants(code)
+      .then(setParticipants)
+      .catch(() => {});
   }, [code, joined]);
 
   useEffect(() => {
     if (!joined) return;
-    const hostCheck =
-      (meeting?.host?.name || "Alex Johnson").toLowerCase() ===
-      (displayName || "").toLowerCase();
-    if (hostCheck) {
-      setStatusBanner("You are host now.");
-      const t = setTimeout(() => setStatusBanner(""), 4000);
-      return () => clearTimeout(t);
-    }
-  }, [joined, meeting, displayName]);
-
-  useEffect(() => {
-    if (!joined || !micOn) {
-      setIsSpeaking(false);
-      return;
-    }
-    const activeStream = microphone.stream;
-    if (!activeStream || activeStream.getAudioTracks().length === 0) return;
-
-    let rafId = 0;
-    let ctx: AudioContext | null = null;
-    try {
-      ctx = new AudioContext();
-      const source = ctx.createMediaStreamSource(activeStream);
-      const analyser = ctx.createAnalyser();
-      analyser.fftSize = 256;
-      source.connect(analyser);
-      const data = new Uint8Array(analyser.frequencyBinCount);
-
-      const checkVolume = () => {
-        analyser.getByteFrequencyData(data);
-        const avg = data.reduce((sum, v) => sum + v, 0) / data.length;
-        setIsSpeaking(avg > 15);
-        rafId = requestAnimationFrame(checkVolume);
-      };
-      checkVolume();
-    } catch {
-      // ignore if AudioContext is blocked
-    }
-    return () => {
-      cancelAnimationFrame(rafId);
-      ctx?.close().catch(() => {});
-    };
-  }, [joined, micOn]);
-
-  useEffect(() => {
-    if (!joined) return;
-    const apiBase = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
-    const wsUrl = apiBase.replace(/^http/, "ws") + `/ws/meetings/${code}`;
-    const ws = new WebSocket(wsUrl);
-    wsRef.current = ws;
-
-    ws.onmessage = (event) => {
-      try {
-        const msg = JSON.parse(event.data);
-        if (msg.type === "chat" && msg.sender && msg.text) {
-          setMessages((prev) => [
-            ...prev,
-            { sender: msg.sender, text: msg.text },
-          ]);
-        } else if (
-          msg.type === "participant-admitted" ||
-          msg.type === "participant-removed" ||
-          msg.type === "participant-joined" ||
-          msg.type === "mute-all"
-        ) {
-          getParticipants(code).then(setParticipants).catch(() => {});
-        }
-      } catch {
-        // ignore malformed ws frames
-      }
-    };
-
-    return () => {
-      ws.close();
-      wsRef.current = null;
-    };
-  }, [code, joined]);
-
-  useEffect(() => {
-    if (!joined) return;
-    const saved = localStorage.getItem(`meeting_notes_${code}`);
-    if (saved) setNotesText(saved);
-  }, [code, joined]);
-
-  useEffect(() => {
-    if (!joined || !captionsOn) {
-      setCaptionText("");
-      return;
-    }
-    const SpeechRecognition =
-      (window as unknown as { SpeechRecognition?: new () => unknown; webkitSpeechRecognition?: new () => unknown })
-        .SpeechRecognition ||
-      (window as unknown as { webkitSpeechRecognition?: new () => unknown })
-        .webkitSpeechRecognition;
-    if (!SpeechRecognition) {
-      setCaptionText("Live captions are not supported in this browser.");
-      return;
-    }
-    const recognition = new SpeechRecognition() as {
-      continuous: boolean;
-      interimResults: boolean;
-      lang: string;
-      onresult: ((e: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null;
-      start: () => void;
-      stop: () => void;
-    };
-    recognition.continuous = true;
-    recognition.interimResults = true;
-    recognition.lang = "en-US";
-    recognition.onresult = (event) => {
-      const last = event.results[event.results.length - 1];
-      if (last && last[0]) {
-        setCaptionText(last[0].transcript);
-      }
-    };
-    try {
-      recognition.start();
-    } catch {
-      setCaptionText("Could not start speech recognition.");
-    }
-    return () => {
-      try {
-        recognition.stop();
-      } catch {
-        // ignore
-      }
-    };
-  }, [joined, captionsOn]);
-
-  useEffect(() => {
-    if (!joined || !micOn) {
-      setIsSpeaking(false);
-      return;
-    }
-    const activeStream = microphone.stream;
-    if (!activeStream || activeStream.getAudioTracks().length === 0) return;
-
-    let rafId = 0;
-    let ctx: AudioContext | null = null;
-    try {
-      ctx = new AudioContext();
-      const source = ctx.createMediaStreamSource(activeStream);
-      const analyser = ctx.createAnalyser();
-      analyser.fftSize = 256;
-      source.connect(analyser);
-      const data = new Uint8Array(analyser.frequencyBinCount);
-
-      const checkVolume = () => {
-        analyser.getByteFrequencyData(data);
-        const avg = data.reduce((sum, v) => sum + v, 0) / data.length;
-        setIsSpeaking(avg > 15);
-        rafId = requestAnimationFrame(checkVolume);
-      };
-      checkVolume();
-    } catch {
-      // ignore if AudioContext is blocked
-    }
-    return () => {
-      cancelAnimationFrame(rafId);
-      ctx?.close().catch(() => {});
-    };
-  }, [joined, micOn]);
-
-  useEffect(() => {
-    if (!joined) return;
-    const apiBase = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
-    const wsUrl = apiBase.replace(/^http/, "ws") + `/ws/meetings/${code}`;
-    const ws = new WebSocket(wsUrl);
-    wsRef.current = ws;
-
-    ws.onmessage = (event) => {
-      try {
-        const msg = JSON.parse(event.data);
-        if (msg.type === "chat" && msg.sender && msg.text) {
-          setMessages((prev) => [
-            ...prev,
-            { sender: msg.sender, text: msg.text },
-          ]);
-        } else if (
-          msg.type === "participant-admitted" ||
-          msg.type === "participant-removed" ||
-          msg.type === "participant-joined" ||
-          msg.type === "mute-all"
-        ) {
-          getParticipants(code).then(setParticipants).catch(() => {});
-        }
-      } catch {
-        // ignore malformed ws frames
-      }
-    };
-
-    return () => {
-      ws.close();
-      wsRef.current = null;
-    };
-  }, [code, joined]);
-
-  useEffect(() => {
-    if (!joined) return;
-    const hostCheck =
-      (meeting?.host?.name || "Alex Johnson").toLowerCase() ===
-      (displayName || "").toLowerCase();
-    if (hostCheck) {
-      setStatusBanner("You are host now.");
-      const t = setTimeout(() => setStatusBanner(""), 4000);
-      return () => clearTimeout(t);
-    }
-  }, [joined, meeting, displayName]);
-
-  useEffect(() => {
-    if (!joined || !micOn) {
-      setIsSpeaking(false);
-      return;
-    }
-    const activeStream = microphone.stream;
-    if (!activeStream || activeStream.getAudioTracks().length === 0) return;
-
-    let rafId = 0;
-    let ctx: AudioContext | null = null;
-    try {
-      ctx = new AudioContext();
-      const source = ctx.createMediaStreamSource(activeStream);
-      const analyser = ctx.createAnalyser();
-      analyser.fftSize = 256;
-      source.connect(analyser);
-      const data = new Uint8Array(analyser.frequencyBinCount);
-
-      const checkVolume = () => {
-        analyser.getByteFrequencyData(data);
-        const avg = data.reduce((sum, v) => sum + v, 0) / data.length;
-        setIsSpeaking(avg > 15);
-        rafId = requestAnimationFrame(checkVolume);
-      };
-      checkVolume();
-    } catch {
-      // ignore if AudioContext is blocked
-    }
-    return () => {
-      cancelAnimationFrame(rafId);
-      ctx?.close().catch(() => {});
-    };
-  }, [joined, micOn]);
-
-  useEffect(() => {
-    if (!joined) return;
-    const apiBase = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
-    const wsUrl = apiBase.replace(/^http/, "ws") + `/ws/meetings/${code}`;
-    const ws = new WebSocket(wsUrl);
-    wsRef.current = ws;
-
-    ws.onmessage = (event) => {
-      try {
-        const msg = JSON.parse(event.data);
-        if (msg.type === "chat" && msg.sender && msg.text) {
-          setMessages((prev) => [
-            ...prev,
-            { sender: msg.sender, text: msg.text },
-          ]);
-        } else if (
-          msg.type === "participant-admitted" ||
-          msg.type === "participant-removed" ||
-          msg.type === "participant-joined" ||
-          msg.type === "mute-all"
-        ) {
-          getParticipants(code).then(setParticipants).catch(() => {});
-        }
-      } catch {
-        // ignore malformed ws frames
-      }
-    };
-
-    return () => {
-      ws.close();
-      wsRef.current = null;
-    };
+    const t = window.setTimeout(() => {
+      const saved = localStorage.getItem(`meeting_notes_${code}`);
+      if (saved) setNotesText(saved);
+    }, 0);
+    return () => window.clearTimeout(t);
   }, [code, joined]);
 
   useEffect(() => {
@@ -569,18 +274,17 @@ function MeetingRoomContent() {
   };
 
   useEffect(() => {
-    if (!joined || !captionsOn) {
-      setCaptionText("");
-      return;
-    }
+    if (!joined || !captionsOn) return;
     const SpeechRecognition =
       (window as unknown as { SpeechRecognition?: new () => unknown; webkitSpeechRecognition?: new () => unknown })
         .SpeechRecognition ||
       (window as unknown as { webkitSpeechRecognition?: new () => unknown })
         .webkitSpeechRecognition;
     if (!SpeechRecognition) {
-      setCaptionText("Live captions are not supported in this browser.");
-      return;
+      const t = window.setTimeout(() => {
+        setCaptionText("Live captions are not supported in this browser.");
+      }, 0);
+      return () => window.clearTimeout(t);
     }
     const recognition = new SpeechRecognition() as {
       continuous: boolean;
@@ -602,7 +306,10 @@ function MeetingRoomContent() {
     try {
       recognition.start();
     } catch {
-      setCaptionText("Could not start speech recognition.");
+      const t = window.setTimeout(() => {
+        setCaptionText("Could not start speech recognition.");
+      }, 0);
+      return () => window.clearTimeout(t);
     }
     return () => {
       try {
@@ -614,10 +321,7 @@ function MeetingRoomContent() {
   }, [joined, captionsOn]);
 
   useEffect(() => {
-    if (!joined || !micOn) {
-      setIsSpeaking(false);
-      return;
-    }
+    if (!joined || !micOn) return;
     const activeStream = microphone.stream;
     if (!activeStream || activeStream.getAudioTracks().length === 0) return;
 
@@ -645,23 +349,49 @@ function MeetingRoomContent() {
       cancelAnimationFrame(rafId);
       ctx?.close().catch(() => {});
     };
-  }, [joined, micOn]);
+  }, [joined, micOn, microphone.stream]);
 
   useEffect(() => {
     if (!joined) return;
+    let disposed = false;
     const apiBase = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
     const wsUrl = apiBase.replace(/^http/, "ws") + `/ws/meetings/${code}`;
     const ws = new WebSocket(wsUrl);
     wsRef.current = ws;
 
+    ws.onopen = () => {
+      if (disposed) {
+        ws.close();
+        return;
+      }
+      setSignalingFailed(false);
+      ws.send(JSON.stringify({ type: "participant-joined" }));
+      if (myParticipantIdRef.current) {
+        ws.send(
+          JSON.stringify({ type: "register-participant", participantId: myParticipantIdRef.current })
+        );
+      }
+      if (!isWaitingGuestRef.current) {
+        announceReadyRef.current();
+      }
+    };
+
+    ws.onerror = ws.onclose = () => {
+      if (!disposed) setSignalingFailed(true);
+    };
+
     ws.onmessage = (event) => {
       try {
         const msg = JSON.parse(event.data);
-        if (msg.type === "chat" && msg.sender && msg.text) {
+        if (msg.type?.startsWith("webrtc-") || msg.type === "media-state") {
+          handleSignalRef.current(msg);
+        } else if (msg.type === "chat" && msg.sender && msg.text) {
           setMessages((prev) => [
             ...prev,
             { sender: msg.sender, text: msg.text },
           ]);
+        } else if (msg.type === "meeting-ended") {
+          router.push("/");
         } else if (
           msg.type === "participant-admitted" ||
           msg.type === "participant-removed" ||
@@ -676,9 +406,43 @@ function MeetingRoomContent() {
     };
 
     return () => {
-      ws.close();
-      wsRef.current = null;
+      disposed = true;
+      if (ws.readyState < WebSocket.CLOSING) {
+        ws.close();
+      }
+      if (wsRef.current === ws) {
+        wsRef.current = null;
+      }
     };
+  }, [code, joined, router]);
+
+  useEffect(() => {
+    if (joined && meetingLoaded && !isWaitingGuestValue) {
+      announceReadyRef.current();
+    }
+  }, [joined, meetingLoaded, isWaitingGuestValue]);
+
+  useEffect(() => {
+    for (const audio of remoteAudioRefs.current.values()) {
+      void audio.setSinkId?.(speakerId).catch(() => {});
+    }
+  }, [speakerId]);
+
+  useEffect(() => {
+    if (!joined || !myParticipantId) return;
+    if (wsRef.current?.readyState === WebSocket.OPEN) {
+      wsRef.current.send(
+        JSON.stringify({ type: "register-participant", participantId: myParticipantId })
+      );
+    }
+  }, [joined, myParticipantId]);
+
+  useEffect(() => {
+    if (!joined) return;
+    const poll = setInterval(() => {
+      getParticipants(code).then(setParticipants).catch(() => {});
+    }, 15000);
+    return () => clearInterval(poll);
   }, [code, joined]);
 
   useEffect(() => {
@@ -686,80 +450,17 @@ function MeetingRoomContent() {
     const hostCheck =
       (meeting?.host?.name || "Alex Johnson").toLowerCase() ===
       (displayName || "").toLowerCase();
-    if (hostCheck) {
+    if (!hostCheck) return;
+    let hideTimer = 0;
+    const showTimer = window.setTimeout(() => {
       setStatusBanner("You are host now.");
-      const t = setTimeout(() => setStatusBanner(""), 4000);
-      return () => clearTimeout(t);
-    }
+      hideTimer = window.setTimeout(() => setStatusBanner(""), 4000);
+    }, 0);
+    return () => {
+      window.clearTimeout(showTimer);
+      window.clearTimeout(hideTimer);
+    };
   }, [joined, meeting, displayName]);
-
-  useEffect(() => {
-    if (!joined || !micOn) {
-      setIsSpeaking(false);
-      return;
-    }
-    const activeStream = microphone.stream;
-    if (!activeStream || activeStream.getAudioTracks().length === 0) return;
-
-    let rafId = 0;
-    let ctx: AudioContext | null = null;
-    try {
-      ctx = new AudioContext();
-      const source = ctx.createMediaStreamSource(activeStream);
-      const analyser = ctx.createAnalyser();
-      analyser.fftSize = 256;
-      source.connect(analyser);
-      const data = new Uint8Array(analyser.frequencyBinCount);
-
-      const checkVolume = () => {
-        analyser.getByteFrequencyData(data);
-        const avg = data.reduce((sum, v) => sum + v, 0) / data.length;
-        setIsSpeaking(avg > 15);
-        rafId = requestAnimationFrame(checkVolume);
-      };
-      checkVolume();
-    } catch {
-      // ignore if AudioContext is blocked
-    }
-    return () => {
-      cancelAnimationFrame(rafId);
-      ctx?.close().catch(() => {});
-    };
-  }, [joined, micOn]);
-
-  useEffect(() => {
-    if (!joined) return;
-    const apiBase = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
-    const wsUrl = apiBase.replace(/^http/, "ws") + `/ws/meetings/${code}`;
-    const ws = new WebSocket(wsUrl);
-    wsRef.current = ws;
-
-    ws.onmessage = (event) => {
-      try {
-        const msg = JSON.parse(event.data);
-        if (msg.type === "chat" && msg.sender && msg.text) {
-          setMessages((prev) => [
-            ...prev,
-            { sender: msg.sender, text: msg.text },
-          ]);
-        } else if (
-          msg.type === "participant-admitted" ||
-          msg.type === "participant-removed" ||
-          msg.type === "participant-joined" ||
-          msg.type === "mute-all"
-        ) {
-          getParticipants(code).then(setParticipants).catch(() => {});
-        }
-      } catch {
-        // ignore malformed ws frames
-      }
-    };
-
-    return () => {
-      ws.close();
-      wsRef.current = null;
-    };
-  }, [code, joined]);
 
   useEffect(() => {
     if (!joined) return;
@@ -769,38 +470,77 @@ function MeetingRoomContent() {
     return () => clearInterval(interval);
   }, [joined]);
 
-  const toggleShareScreen = async () => {
-    if (sharingScreen) {
-      screenStreamRef.current?.getTracks().forEach((t: MediaStreamTrack) => t.stop());
+  const stopScreenShare = useCallback((showNotice = true) => {
+    const activeStream = screenStreamRef.current;
+    if (activeStream) {
+      activeStream.getTracks().forEach((track: MediaStreamTrack) => {
+        track.onended = null;
+        track.stop();
+      });
       screenStreamRef.current = null;
-      if (screenRef.current) screenRef.current.srcObject = null;
-      setSharingScreen(false);
+    }
+    setScreenStream(null);
+    setSharingScreen(false);
+    setSharingMode(null);
+    if (showNotice) {
+      setToast("Screen sharing stopped");
+      setTimeout(() => setToast(""), 2000);
+    }
+    try {
+      window.focus();
+    } catch {
+      // Browser may restrict programmatic tab focus in some contexts
+    }
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      const activeStream = screenStreamRef.current;
+      if (activeStream) {
+        activeStream.getTracks().forEach((track: MediaStreamTrack) => {
+          track.onended = null;
+          track.stop();
+        });
+        screenStreamRef.current = null;
+      }
+    };
+  }, []);
+
+  const toggleShareScreen = async () => {
+    setActivePopover(null);
+    setSharePrompt(false);
+    if (sharingScreen || screenStreamRef.current || sharingMode) {
+      stopScreenShare();
       return;
     }
     try {
-      const screenStream = await navigator.mediaDevices.getDisplayMedia({
+      const stream = await navigator.mediaDevices.getDisplayMedia({
         video: true,
-        audio: false,
+        audio: shareAudio,
       });
-      screenStreamRef.current = screenStream;
+      screenStreamRef.current = stream;
+      setScreenStream(stream);
+      setSharingMode("screen");
       setSharingScreen(true);
-      const [videoTrack] = screenStream.getVideoTracks();
-      if (videoTrack) {
-        videoTrack.onended = () => {
-          screenStreamRef.current = null;
-          setSharingScreen(false);
-        };
-      }
-      setTimeout(() => {
-        if (screenRef.current) {
-          screenRef.current.srcObject = screenStream;
-          screenRef.current.play().catch(() => {});
-        }
-      }, 0);
+      const handleStreamEnded = () => {
+        stopScreenShare();
+      };
+      stream.getTracks().forEach((track) => {
+        track.onended = handleStreamEnded;
+      });
+      stream.addEventListener("inactive", handleStreamEnded, { once: true });
     } catch {
       setToast("Screen share cancelled or not permitted");
       setTimeout(() => setToast(""), 2500);
     }
+  };
+
+  const startBoardShare = () => {
+    setActivePopover(null);
+    setSharePrompt(false);
+    stopScreenShare(false);
+    setSharingMode("board");
+    setSharingScreen(true);
   };
 
   const toggleRecording = () => {
@@ -853,19 +593,33 @@ function MeetingRoomContent() {
   };
 
   const handleCopyInvite = async () => {
-    const inviteUrl =
-      meeting?.invite_link || `${window.location.origin}/meeting/${code}`;
+    const inviteUrl = new URL(`/meeting/${code}`, window.location.origin).href;
     await navigator.clipboard.writeText(inviteUrl);
     setToast("Invite link copied to clipboard");
     setTimeout(() => setToast(""), 2500);
   };
 
-  const handleLeave = async () => {
+  const handleLeave = async (endForAll = false) => {
     try {
-      await endMeeting(code);
+      sendBye();
+      if (endForAll && isHost) {
+        await endMeeting(code);
+        if (wsRef.current?.readyState === WebSocket.OPEN) {
+          wsRef.current.send(JSON.stringify({ type: "meeting-ended" }));
+        }
+      } else if (myParticipantId) {
+        await removeParticipant(code, myParticipantId);
+        if (wsRef.current?.readyState === WebSocket.OPEN) {
+          wsRef.current.send(JSON.stringify({ type: "participant-removed" }));
+        }
+      }
     } finally {
+      stopScreenShare(false);
       camera.stream?.getTracks().forEach((track) => track.stop());
       microphone.stream?.getTracks().forEach((track) => track.stop());
+      if (wsRef.current?.readyState === WebSocket.OPEN) {
+        wsRef.current.close();
+      }
       router.push("/");
     }
   };
@@ -903,10 +657,6 @@ function MeetingRoomContent() {
     }
     setChatInput("");
   };
-
-  const isHost =
-    (meeting?.host?.name || "Alex Johnson").toLowerCase() ===
-    (displayName || "").toLowerCase();
 
   const handleMuteAll = async () => {
     try {
@@ -976,10 +726,12 @@ function MeetingRoomContent() {
             </p>
           </div>
           <div>
-            <label className="mb-1.5 block text-sm font-medium text-zinc-300">
+            <label htmlFor="prejoin-display-name" className="mb-1.5 block text-sm font-medium text-zinc-300">
               Your Display Name
             </label>
             <input
+              id="prejoin-display-name"
+              name="displayName"
               type="text"
               required
               autoFocus
@@ -1012,13 +764,6 @@ function MeetingRoomContent() {
 
   const waitingParticipants = participants.filter((p) => p.status === "waiting");
   const admittedParticipants = participants.filter((p) => p.status !== "waiting");
-  const isWaitingGuest =
-    !isHost &&
-    participants.some(
-      (p) =>
-        p.display_name.toLowerCase() === (displayName || "").toLowerCase() &&
-        p.status === "waiting"
-    );
 
   if (isWaitingGuest) {
     return (
@@ -1048,6 +793,22 @@ function MeetingRoomContent() {
   const otherParticipants = admittedParticipants.filter(
     (p) => p.display_name.toLowerCase() !== (displayName || "").toLowerCase()
   );
+  const activeRemoteShare =
+    !screenStream && sharingMode !== "board"
+      ? remoteStreams.find(
+          (r) =>
+            r.sharingScreen &&
+            admittedParticipants.some(
+              (p) => p.display_name.toLowerCase() === r.name.toLowerCase()
+            )
+        )
+      : undefined;
+  const waitingForAudio = otherParticipants.length > 0 && (
+    remoteStreams.length === 0 ||
+    remoteStreams.some(({ micOn: remoteMicOn, stream }) =>
+      remoteMicOn && stream.getAudioTracks().every((track) => track.muted || track.readyState !== "live")
+    )
+  );
 
   const reaction = activeReaction && (
     <span
@@ -1061,25 +822,29 @@ function MeetingRoomContent() {
   );
 
   return (
-    <div className="flex h-[calc(100vh-3.5rem)] flex-col overflow-hidden bg-[#131619] text-zinc-100">
-      {/* Top Info Bar */}
-      <header className="relative flex items-center justify-between border-b border-zinc-800 bg-[#1A1D21] px-4 py-2.5">
-        <div className="relative flex items-center gap-3">
+    <div className="flex min-h-0 flex-1 overflow-hidden bg-[#0c0d0f] text-zinc-100">
+      <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
+      {/* Compact Zoom Top Info Bar */}
+      <header className="relative flex h-9 shrink-0 items-center justify-between bg-[#0c0d0f] px-3">
+        <div className="relative flex items-center gap-2" data-popover-root>
           <button
             type="button"
             onClick={() =>
               setActivePopover((p) => (p === "info" ? null : "info"))
             }
-            className="flex items-center gap-2 rounded-full bg-zinc-800/80 px-3 py-1 text-xs font-medium text-zinc-100 hover:bg-zinc-700"
+            className="flex items-center gap-1.5 rounded-full bg-[#1a1c1f] px-2.5 py-0.5 text-[11px] font-medium text-zinc-200 hover:bg-[#24262b]"
           >
-            <span className="flex h-4 w-4 items-center justify-center rounded-full border border-zinc-500 text-[10px]">
+            <span className="flex size-3.5 items-center justify-center rounded-full border border-zinc-500 text-[9px]">
               i
             </span>
             <span>{meeting?.title || "Zoom Meeting"}</span>
           </button>
+          <span className="font-mono text-[11px] tabular-nums text-zinc-400">
+            {formatTimer(elapsedSeconds)}
+          </span>
 
           {activePopover === "info" && (
-            <div className="absolute top-10 left-0 z-50 w-72 rounded-xl border border-zinc-700 bg-[#1E2228] p-4 text-xs shadow-2xl">
+            <div className="absolute top-8 left-0 z-50 w-72 rounded-xl border border-zinc-700 bg-[#1a1b1f] p-4 text-xs shadow-2xl">
               <div className="font-semibold text-white">
                 {meeting?.title || "Zoom Meeting"}
               </div>
@@ -1090,7 +855,7 @@ function MeetingRoomContent() {
               <button
                 type="button"
                 onClick={handleCopyInvite}
-                className="mt-3 w-full rounded-lg bg-[#0B5CFF] py-1.5 font-medium text-white hover:bg-[#0047D1]"
+                className="mt-3 w-full rounded-lg bg-[#0d6bde] py-1.5 font-medium text-white hover:bg-[#0b5ed7]"
               >
                 Copy invite link
               </button>
@@ -1098,25 +863,39 @@ function MeetingRoomContent() {
           )}
         </div>
 
-        <div className="relative flex items-center gap-2">
-          <span className="rounded-md bg-zinc-800 px-2.5 py-1 font-mono text-xs text-zinc-300">
-            {formatTimer(elapsedSeconds)}
-          </span>
+        <div className="relative flex items-center gap-1" data-popover-root>
+          {audioBlocked && (
+            <button
+              type="button"
+              onClick={async () => {
+                const retry = Array.from(remoteAudioRefs.current.values())
+                  .filter((audio) => audio.srcObject)
+                  .map((audio) => audio.play());
+                const results = await Promise.allSettled(retry);
+                setAudioBlocked(results.some((result) => result.status === "rejected"));
+              }}
+              className="mr-1 rounded-md bg-amber-500 px-2 py-0.5 text-[11px] font-semibold text-black hover:bg-amber-400"
+            >
+              Enable Audio
+            </button>
+          )}
           {hostSettings.lockMeeting && (
-            <span className="rounded-md bg-amber-500/20 px-2.5 py-1 text-xs font-medium text-amber-300">
+            <span className="rounded-md bg-amber-500/20 px-2 py-0.5 text-[11px] font-medium text-amber-300">
               Locked
             </span>
           )}
           {hostSettings.waitingRoom && (
-            <span className="hidden rounded-md bg-zinc-800 px-2.5 py-1 text-xs text-zinc-400 sm:inline">
+            <span className="hidden rounded-md bg-[#1a1c1f] px-2 py-0.5 text-[11px] text-zinc-400 sm:inline">
               Waiting Room On
             </span>
           )}
           <span
+            role="img"
+            aria-label="Meeting encryption status"
             title="Encrypted"
-            className="flex h-8 w-8 items-center justify-center rounded-lg text-emerald-400 hover:bg-zinc-800"
+            className="flex size-7 items-center justify-center rounded-md text-[#15c872] hover:bg-zinc-800/80"
           >
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
               <path d="M12 2L4 5v6.09c0 5.05 3.41 9.76 8 10.91 4.59-1.15 8-5.86 8-10.91V5l-8-3zm-1 14l-3.5-3.5 1.41-1.41L11 13.17l4.59-4.59L17 10l-6 6z" />
             </svg>
           </span>
@@ -1126,31 +905,32 @@ function MeetingRoomContent() {
             onClick={() =>
               setActivePopover((p) => (p === "notes" ? null : "notes"))
             }
-            className="flex h-8 w-8 items-center justify-center rounded-lg text-zinc-300 hover:bg-zinc-800"
+            className="flex size-7 items-center justify-center rounded-md text-zinc-300 hover:bg-zinc-800/80"
           >
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9">
               <path d="M12 20h9" />
               <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z" />
             </svg>
           </button>
+          <span aria-hidden="true" className="mx-1 h-3.5 w-px bg-zinc-800" />
           <button
             type="button"
             title="View"
             onClick={() =>
               setActivePopover((p) => (p === "view" ? null : "view"))
             }
-            className="flex h-8 w-8 items-center justify-center rounded-lg text-zinc-300 hover:bg-zinc-800"
+            className="flex size-7 items-center justify-center rounded-md text-zinc-300 hover:bg-zinc-800/80"
           >
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-              <rect x="3" y="3" width="7" height="7" />
-              <rect x="14" y="3" width="7" height="7" />
-              <rect x="14" y="14" width="7" height="7" />
-              <rect x="3" y="14" width="7" height="7" />
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9">
+              <rect x="3" y="3" width="7.5" height="7.5" rx="1" />
+              <rect x="13.5" y="3" width="7.5" height="7.5" rx="1" />
+              <rect x="13.5" y="13.5" width="7.5" height="7.5" rx="1" />
+              <rect x="3" y="13.5" width="7.5" height="7.5" rx="1" />
             </svg>
           </button>
 
           {activePopover === "notes" && (
-            <div className="absolute top-10 right-0 z-50 w-72 rounded-xl border border-zinc-700 bg-[#1E2228] p-4 text-xs shadow-2xl">
+            <div className="absolute top-9 right-0 z-50 w-72 rounded-xl border border-zinc-700 bg-[#1a1b1f] p-4 text-xs shadow-2xl">
               <div className="font-semibold text-white">My Notes</div>
               <p className="mt-1 text-zinc-400">
                 Take notes or use meeting transcript to create a personal summary.
@@ -1158,11 +938,11 @@ function MeetingRoomContent() {
               <div className="mt-3 space-y-2">
                 <label className="flex items-center justify-between rounded-lg bg-zinc-900/70 px-3 py-2">
                   <span>Use meeting transcript</span>
-                  <input type="checkbox" defaultChecked className="accent-[#0B5CFF]" />
+                  <input type="checkbox" defaultChecked className="accent-[#0d6bde]" />
                 </label>
                 <label className="flex items-center justify-between rounded-lg bg-zinc-900/70 px-3 py-2">
                   <span>Auto-start note</span>
-                  <input type="checkbox" className="accent-[#0B5CFF]" />
+                  <input type="checkbox" className="accent-[#0d6bde]" />
                 </label>
               </div>
               <button
@@ -1179,17 +959,23 @@ function MeetingRoomContent() {
           )}
 
           {activePopover === "view" && (
-            <div className="absolute top-10 right-0 z-50 w-52 rounded-xl border border-zinc-700 bg-[#1E2228] py-1.5 text-xs shadow-2xl">
+            <div className="absolute top-9 right-0 z-50 w-56 rounded-xl border border-zinc-700/80 bg-[#18191c] py-1.5 text-xs text-zinc-200 shadow-2xl">
               <button
                 type="button"
                 onClick={() => {
                   setViewMode("speaker");
                   setActivePopover(null);
                 }}
-                className="flex w-full items-center justify-between px-3 py-2 hover:bg-zinc-800"
+                className="flex w-full items-center justify-between px-3 py-1.5 hover:bg-white/10"
               >
-                <span>Speaker View</span>
-                {viewMode === "speaker" && <span>✓</span>}
+                <span className="flex items-center gap-2">
+                  <span className="w-3 text-center text-[11px]">{viewMode === "speaker" ? "✓" : ""}</span>
+                  <span>Speaker View</span>
+                </span>
+                <svg aria-hidden="true" className="size-3.5 text-zinc-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
+                  <rect x="3" y="4" width="18" height="16" rx="2" />
+                  <path d="M9 4v16" />
+                </svg>
               </button>
               <button
                 type="button"
@@ -1197,40 +983,81 @@ function MeetingRoomContent() {
                   setViewMode("gallery");
                   setActivePopover(null);
                 }}
-                className="flex w-full items-center justify-between px-3 py-2 hover:bg-zinc-800"
+                className="flex w-full items-center justify-between px-3 py-1.5 hover:bg-white/10"
               >
-                <span>Gallery View</span>
-                {viewMode === "gallery" && <span>✓</span>}
+                <span className="flex items-center gap-2">
+                  <span className="w-3 text-center text-[11px]">{viewMode === "gallery" ? "✓" : ""}</span>
+                  <span>Gallery View</span>
+                </span>
+                <svg aria-hidden="true" className="size-3.5 text-zinc-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
+                  <rect x="3" y="4" width="8" height="7" rx="1" />
+                  <rect x="13" y="4" width="8" height="7" rx="1" />
+                  <rect x="3" y="13" width="8" height="7" rx="1" />
+                  <rect x="13" y="13" width="8" height="7" rx="1" />
+                </svg>
               </button>
-              <div className="my-1 border-t border-zinc-700" />
+              <div className="my-1 border-t border-zinc-800" />
               <button
                 type="button"
                 onClick={() => {
                   setHideSelfView((v) => !v);
                   setActivePopover(null);
                 }}
-                className="flex w-full items-center justify-between px-3 py-2 hover:bg-zinc-800"
+                className="flex w-full items-center justify-between px-3 py-1.5 hover:bg-white/10"
               >
-                <span>{hideSelfView ? "Show Self View" : "Hide Self View"}</span>
+                <span className="flex items-center gap-2">
+                  <span className="w-3 text-center text-[11px]">{hideSelfView ? "✓" : ""}</span>
+                  <span>{hideSelfView ? "Show Self View" : "Hide Self View"}</span>
+                </span>
               </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setHideNonVideo((v) => !v);
+                  setActivePopover(null);
+                }}
+                className="flex w-full items-center justify-between px-3 py-1.5 hover:bg-white/10"
+              >
+                <span className="flex items-center gap-2">
+                  <span className="w-3 text-center text-[11px]">{hideNonVideo ? "✓" : ""}</span>
+                  <span>Hide Non-video Participants</span>
+                </span>
+              </button>
+              <div className="my-1 border-t border-zinc-800" />
               <button
                 type="button"
                 onClick={() => {
                   document.documentElement.requestFullscreen?.();
                   setActivePopover(null);
                 }}
-                className="flex w-full items-center justify-between px-3 py-2 hover:bg-zinc-800"
+                className="flex w-full items-center justify-between px-3 py-1.5 hover:bg-white/10"
               >
-                <span>Fullscreen</span>
+                <span className="flex items-center gap-2">
+                  <span className="w-3" />
+                  <span>Fullscreen</span>
+                </span>
               </button>
             </div>
           )}
         </div>
       </header>
 
-      {(statusBanner || !micOn) && (
+      {signalingFailed ? (
+        <div role="alert" className="flex flex-wrap items-center justify-center gap-2 border-b border-amber-500/30 bg-zinc-800 px-3 py-2 text-xs">
+          <span>The meeting connection was lost. Reload to reconnect.</span>
+          <button type="button" onClick={() => window.location.reload()} className="rounded bg-zinc-700 px-2 py-1 font-semibold hover:bg-zinc-600">Reconnect</button>
+        </div>
+      ) : waitingForAudio && (
+        <div className="flex flex-wrap items-center justify-center gap-2 border-b border-zinc-700 bg-zinc-800 px-3 py-2 text-xs">
+          <span role="status">Waiting for participant audio…</span>
+          <button type="button" onClick={reconnectMedia} className="rounded bg-zinc-700 px-2 py-1 font-semibold hover:bg-zinc-600">Retry audio connection</button>
+        </div>
+      )}
+
+      {!(screenStream || sharingMode === "board" || activeRemoteShare) &&
+        (statusBanner || !micOn || (mediaReady && !microphone.stream)) && (
         <div className="pointer-events-none fixed top-24 left-1/2 z-40 -translate-x-1/2 rounded-xl bg-black/80 px-4 py-2 text-xs font-medium text-white shadow-lg">
-          {statusBanner || "Your mic is muted."}
+          {microphone.failure || statusBanner || (micOn ? "Waiting for browser microphone access…" : "Your mic is muted.")}
         </div>
       )}
 
@@ -1246,106 +1073,219 @@ function MeetingRoomContent() {
         </div>
       )}
 
-      {whiteboardOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4">
-          <div className="flex w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-zinc-700 bg-zinc-900 shadow-2xl">
-            <div className="flex items-center justify-between border-b border-zinc-800 px-4 py-3">
-              <div className="flex items-center gap-3">
-                <span className="text-sm font-semibold text-white">Whiteboard</span>
-                <div className="flex items-center gap-1.5">
-                  {["#0B5CFF", "#FFFFFF", "#10B981", "#EF4444", "#F59E0B"].map((c) => (
-                    <button
-                      key={c}
-                      type="button"
-                      onClick={() => setWbColor(c)}
-                      style={{ backgroundColor: c }}
-                      className={`h-5 w-5 rounded-full border ${
-                        wbColor === c ? "border-white ring-2 ring-[#0B5CFF]" : "border-zinc-600"
-                      }`}
-                    />
-                  ))}
-                </div>
-              </div>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    const canvas = wbCanvasRef.current;
-                    const ctx = canvas?.getContext("2d");
-                    if (canvas && ctx) ctx.clearRect(0, 0, canvas.width, canvas.height);
-                  }}
-                  className="rounded-lg border border-zinc-700 px-3 py-1 text-xs text-zinc-300 hover:bg-zinc-800"
-                >
-                  Clear
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setWhiteboardOpen(false)}
-                  className="rounded-lg bg-zinc-800 px-3 py-1 text-xs text-white hover:bg-zinc-700"
-                >
-                  Close
-                </button>
-              </div>
-            </div>
-            <canvas
-              ref={wbCanvasRef}
-              width={880}
-              height={480}
-              onMouseDown={(e) => {
-                const canvas = wbCanvasRef.current;
-                const ctx = canvas?.getContext("2d");
-                if (!canvas || !ctx) return;
-                const rect = canvas.getBoundingClientRect();
-                ctx.strokeStyle = wbColor;
-                ctx.lineWidth = 3;
-                ctx.lineCap = "round";
-                ctx.beginPath();
-                ctx.moveTo(
-                  ((e.clientX - rect.left) * canvas.width) / rect.width,
-                  ((e.clientY - rect.top) * canvas.height) / rect.height
-                );
-                wbDrawingRef.current = true;
-              }}
-              onMouseMove={(e) => {
-                if (!wbDrawingRef.current) return;
-                const canvas = wbCanvasRef.current;
-                const ctx = canvas?.getContext("2d");
-                if (!canvas || !ctx) return;
-                const rect = canvas.getBoundingClientRect();
-                ctx.lineTo(
-                  ((e.clientX - rect.left) * canvas.width) / rect.width,
-                  ((e.clientY - rect.top) * canvas.height) / rect.height
-                );
-                ctx.stroke();
-              }}
-              onMouseUp={() => {
-                wbDrawingRef.current = false;
-              }}
-              onMouseLeave={() => {
-                wbDrawingRef.current = false;
-              }}
-              className="w-full cursor-crosshair bg-[#131619]"
-            />
-          </div>
-        </div>
-      )}
+      <WhiteboardModal
+        open={whiteboardOpen}
+        onClose={() => setWhiteboardOpen(false)}
+      />
 
-      {/* Main Video Grid + Side Panel */}
-      <main className="flex flex-1 overflow-hidden">
+      {/* Main Video Grid / Active Screen Share */}
+      <section aria-label="Meeting stage" className="relative flex min-h-0 flex-1 overflow-hidden">
+        {sharePrompt && !sharingScreen && (
+          <div className="absolute top-3 left-1/2 z-30 flex -translate-x-1/2 items-center gap-2.5 rounded-xl border border-zinc-700 bg-[#18191c]/95 px-3.5 py-2 text-xs text-zinc-100 shadow-2xl">
+            <span>Choose a window, tab, or screen to share</span>
+            <button
+              type="button"
+              onClick={toggleShareScreen}
+              className="rounded-lg bg-[#16a34a] px-3 py-1 font-semibold text-white hover:bg-[#15803d]"
+            >
+              Share Screen
+            </button>
+            <button
+              type="button"
+              aria-label="Dismiss share prompt"
+              onClick={() => setSharePrompt(false)}
+              className="text-zinc-400 hover:text-white"
+            >
+              ×
+            </button>
+          </div>
+        )}
+
+        {screenStream || sharingMode === "board" ? (
+          <div className="relative min-h-0 flex-1 overflow-hidden">
+            <ScreenShareStage
+              screenStream={screenStream}
+              mode={sharingMode ?? "screen"}
+              defaultAnnotateOpen={sharingMode === "board"}
+              onStopShare={() => stopScreenShare()}
+            />
+
+            {/* Floating Bottom-Right PiP Participant Tiles Over Shared Stage */}
+            {(!hideSelfView || otherParticipants.length > 0) && (
+              <div className="pointer-events-auto absolute right-3 bottom-3 z-20 flex max-w-[calc(100%-5rem)] gap-2 overflow-x-auto">
+                {!hideSelfView && (
+                  <div className="relative h-24 w-40 shrink-0 overflow-hidden rounded-xl border border-zinc-700/80 bg-[#18191b] shadow-xl">
+                    <MeetingCameraPreview
+                      stream={camera.stream}
+                      enabled={camOn}
+                      unavailable={camera.unavailable}
+                      initials={getInitials(displayName || "You")}
+                      mirrored={preferences.mirrorVideo}
+                      softened={preferences.softenPreview}
+                      compact
+                    />
+                    <div className="absolute bottom-1.5 left-2 flex items-center gap-1 rounded bg-black/65 px-1.5 py-0.5 text-[10px] font-medium text-white">
+                      {displayName || "You"}
+                    </div>
+                  </div>
+                )}
+
+                {remoteStreams
+                  .filter(({ name }) =>
+                    admittedParticipants.some(
+                      (p) => p.display_name.toLowerCase() === name.toLowerCase()
+                    )
+                  )
+                  .map(({ peerId, name, stream, videoOn }) => (
+                    <div
+                      key={`share-tile-${peerId}`}
+                      className="relative flex h-24 w-40 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-zinc-700/80 bg-[#18191b] shadow-xl"
+                    >
+                      <video
+                        autoPlay
+                        playsInline
+                        muted
+                        ref={(el) => {
+                          if (el && el.srcObject !== stream) {
+                            el.srcObject = stream;
+                            el.play().catch(() => {});
+                          }
+                        }}
+                        className={`h-full w-full object-contain ${videoOn ? "block" : "hidden"}`}
+                      />
+                      {!videoOn && (
+                        <div className="flex size-10 items-center justify-center rounded-[8px] bg-[#9c3ee6] text-xs font-medium text-white">
+                          {getInitials(name)}
+                        </div>
+                      )}
+                      <div className="absolute bottom-1.5 left-2 rounded bg-black/65 px-1.5 py-0.5 text-[10px] font-medium text-white">
+                        {name}
+                      </div>
+                    </div>
+                  ))}
+              </div>
+            )}
+          </div>
+        ) : activeRemoteShare ? (
+          <div className="relative flex min-h-0 min-w-0 flex-1 items-center justify-center overflow-hidden bg-[#0b0d10]">
+            {/* Top Centered Zoom Viewer Banner */}
+            <div className="absolute top-2.5 left-1/2 z-30 flex -translate-x-1/2 items-center gap-2 rounded-lg border border-zinc-700/80 bg-[#181b20]/95 px-3 py-1 text-xs font-medium text-zinc-100 shadow-xl">
+              <span className="size-2 rounded-full bg-emerald-400" aria-hidden="true" />
+              <span>You are viewing {activeRemoteShare.name}&apos;s screen</span>
+            </div>
+
+            <video
+              autoPlay
+              playsInline
+              muted
+              ref={(el) => {
+                if (el && el.srcObject !== activeRemoteShare.stream) {
+                  el.srcObject = activeRemoteShare.stream;
+                  el.play().catch(() => {});
+                }
+              }}
+              className="h-full max-h-full w-full max-w-full object-contain"
+            />
+
+            {/* Floating Bottom-Right Compact Participant PiP Strip */}
+            {(!hideSelfView || otherParticipants.length > 1) && (
+              <div className="pointer-events-auto absolute right-3 bottom-3 z-20 flex max-w-[calc(100%-2rem)] gap-2 overflow-x-auto">
+                {!hideSelfView && (
+                  <div className="relative h-24 w-40 shrink-0 overflow-hidden rounded-xl border border-zinc-700/80 bg-[#18191b] shadow-xl">
+                    <MeetingCameraPreview
+                      stream={camera.stream}
+                      enabled={camOn}
+                      unavailable={camera.unavailable}
+                      initials={getInitials(displayName || "You")}
+                      mirrored={preferences.mirrorVideo}
+                      softened={preferences.softenPreview}
+                      compact
+                    />
+                    <div className="absolute bottom-1.5 left-2 flex items-center gap-1 rounded bg-black/65 px-1.5 py-0.5 text-[10px] font-medium text-white">
+                      {displayName || "You"}
+                    </div>
+                  </div>
+                )}
+
+                {remoteStreams
+                  .filter(
+                    ({ peerId, name }) =>
+                      peerId !== activeRemoteShare.peerId &&
+                      admittedParticipants.some(
+                        (p) => p.display_name.toLowerCase() === name.toLowerCase()
+                      )
+                  )
+                  .map(({ peerId, name, stream, videoOn }) => (
+                    <div
+                      key={`viewer-pip-${peerId}`}
+                      className="relative flex h-24 w-40 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-zinc-700/80 bg-[#18191b] shadow-xl"
+                    >
+                      <video
+                        autoPlay
+                        playsInline
+                        muted
+                        ref={(el) => {
+                          if (el && el.srcObject !== stream) {
+                            el.srcObject = stream;
+                            el.play().catch(() => {});
+                          }
+                        }}
+                        className={`h-full w-full object-contain ${videoOn ? "block" : "hidden"}`}
+                      />
+                      {!videoOn && (
+                        <div className="flex size-10 items-center justify-center rounded-[8px] bg-[#9c3ee6] text-xs font-medium text-white">
+                          {getInitials(name)}
+                        </div>
+                      )}
+                      <div className="absolute bottom-1.5 left-2 rounded bg-black/65 px-1.5 py-0.5 text-[10px] font-medium text-white">
+                        {name}
+                      </div>
+                    </div>
+                  ))}
+              </div>
+            )}
+          </div>
+        ) : (
         <div
-          className={`relative grid min-w-0 flex-1 auto-rows-fr gap-4 p-4 ${
-            viewMode === "speaker" || otherParticipants.length === 0
-              ? "grid-cols-1"
-              : "sm:grid-cols-2 lg:grid-cols-3"
+          className={`relative grid min-h-0 min-w-0 flex-1 auto-rows-fr ${
+            admittedParticipants.length <= 1
+              ? "grid-cols-1 p-0"
+              : viewMode === "speaker"
+              ? "grid-cols-1 gap-2 p-2.5"
+              : admittedParticipants.length === 2
+              ? "gap-2 p-2.5 sm:grid-cols-2"
+              : "gap-2 p-2.5 sm:grid-cols-2 lg:grid-cols-3"
           }`}
         >
-          {/* Self-View Tile */}
+          {/* Speaker View Filmstrip when other participants are present */}
+          {viewMode === "speaker" && otherParticipants.length > 0 && (
+            <div className="flex gap-2 overflow-x-auto pb-1">
+              {otherParticipants.map((p) => (
+                <div
+                  key={`strip-${p.id}`}
+                  className="flex h-20 w-36 shrink-0 flex-col items-center justify-center rounded-xl border border-zinc-800 bg-[#18191b] px-2"
+                >
+                  <div className="flex h-8 w-8 items-center justify-center rounded-[8px] bg-[#9c3ee6] text-xs font-medium text-white">
+                    {getInitials(p.display_name)}
+                  </div>
+                  <span className="mt-1 truncate text-[11px] text-zinc-300">
+                    {p.display_name}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
+          {/* Self-View Tile (edge-to-edge on solo, crisp tile in multi-party) */}
           {!hideSelfView && (
             <div
-              className={`relative flex min-h-[220px] items-center justify-center overflow-hidden rounded-2xl bg-[#1E2228] transition ${
+              className={`relative flex min-h-0 min-w-0 items-center justify-center overflow-hidden bg-[#18191b] transition ${
+                admittedParticipants.length <= 1 ? "rounded-none" : "rounded-xl"
+              } ${
                 isSpeaking && micOn
-                  ? "border-2 border-emerald-400 shadow-[0_0_20px_rgba(52,211,153,0.25)]"
-                  : "border border-zinc-800"
+                  ? "border-2 border-emerald-400 shadow-[0_0_20px_rgba(52,211,153,0.2)]"
+                  : admittedParticipants.length <= 1
+                    ? ""
+                    : "border border-zinc-800/80"
               }`}
             >
               <MeetingCameraPreview
@@ -1356,281 +1296,139 @@ function MeetingRoomContent() {
                 mirrored={preferences.mirrorVideo}
                 softened={preferences.softenPreview}
               />
-              <div className="absolute bottom-3 left-3 rounded-md bg-black/65 px-2.5 py-1 text-xs font-medium">
-                {displayName || "You"} (You) {!micOn && "• Muted"}
+              <div className="absolute bottom-2.5 left-3 flex items-center gap-1 rounded bg-black/65 px-2 py-0.5 text-[11px] font-medium text-white">
+                {!micOn && (
+                  <svg aria-hidden="true" className="size-3 shrink-0" viewBox="0 0 24 24" fill="none">
+                    <path
+                      d="M12 2.5a3 3 0 0 0-3 3v6.5a3 3 0 0 0 6 0V5.5a3 3 0 0 0-3-3ZM18.5 11v1a6.5 6.5 0 0 1-13 0v-1M12 18.5V22"
+                      stroke="currentColor"
+                      strokeWidth="2"
+                      strokeLinecap="round"
+                    />
+                    <path d="M4.5 19.5 19.5 4.5" stroke="#ef4444" strokeWidth="2.4" strokeLinecap="round" />
+                  </svg>
+                )}
+                <span>{displayName || "You"}</span>
               </div>
             </div>
           )}
 
-          {/* Other Participant Tiles */}
-          {otherParticipants.map((p) => (
+          {/* Remote WebRTC Video Streams (only admitted participants) */}
+          {viewMode !== "speaker" &&
+            remoteStreams
+              .filter(
+                ({ name, videoOn }) =>
+                  (!hideNonVideo || videoOn) &&
+                  admittedParticipants.some(
+                    (p) => p.display_name.toLowerCase() === name.toLowerCase()
+                  )
+              )
+              .map(({ peerId, name, stream, videoOn, micOn: remoteMicOn }) => (
+              <div
+                key={peerId}
+                className="relative flex min-h-0 min-w-0 items-center justify-center overflow-hidden rounded-xl border border-zinc-800/80 bg-[#18191b]"
+              >
+                <video
+                  autoPlay
+                  playsInline
+                  muted
+                  ref={(el) => {
+                    if (el && el.srcObject !== stream) {
+                      el.srcObject = stream;
+                      el.play().catch(() => {});
+                    }
+                  }}
+                  className={`h-full max-h-full w-full max-w-full object-contain ${
+                    videoOn ? "block" : "hidden"
+                  }`}
+                />
+                {!videoOn && (
+                  <div className="flex flex-col items-center gap-2">
+                    <div className="flex size-[76px] items-center justify-center rounded-[10px] bg-[#9c3ee6] text-2xl font-normal text-white">
+                      {getInitials(name)}
+                    </div>
+                  </div>
+                )}
+                <div className="absolute bottom-2.5 left-3 flex items-center gap-1 rounded bg-black/65 px-2 py-0.5 text-[11px] font-medium text-white">
+                  {!remoteMicOn && (
+                    <svg aria-hidden="true" className="size-3 shrink-0" viewBox="0 0 24 24" fill="none">
+                      <path
+                        d="M12 2.5a3 3 0 0 0-3 3v6.5a3 3 0 0 0 6 0V5.5a3 3 0 0 0-3-3ZM18.5 11v1a6.5 6.5 0 0 1-13 0v-1M12 18.5V22"
+                        stroke="currentColor"
+                        strokeWidth="2"
+                        strokeLinecap="round"
+                      />
+                      <path d="M4.5 19.5 19.5 4.5" stroke="#ef4444" strokeWidth="2.4" strokeLinecap="round" />
+                    </svg>
+                  )}
+                  <span>{name}</span>
+                </div>
+              </div>
+            ))}
+
+          {/* Other Participant Tiles (hidden in Speaker View or when WebRTC stream is active) */}
+          {viewMode !== "speaker" &&
+            !hideNonVideo &&
+            remoteStreams.length === 0 &&
+            otherParticipants.map((p) => (
             <div
               key={p.id}
-              className="relative flex min-h-[220px] items-center justify-center overflow-hidden rounded-2xl border border-zinc-800 bg-[#1E2228]"
+              className="relative flex min-h-0 min-w-0 items-center justify-center overflow-hidden rounded-xl border border-zinc-800/80 bg-[#18191b]"
             >
-              <div className="flex h-20 w-20 items-center justify-center rounded-full bg-purple-600 text-2xl font-bold text-white">
+              <div className="flex size-[76px] items-center justify-center rounded-[10px] bg-[#9c3ee6] text-2xl font-normal text-white">
                 {getInitials(p.display_name)}
               </div>
-              <div className="absolute bottom-3 left-3 rounded-md bg-black/65 px-2.5 py-1 text-xs font-medium">
-                {p.display_name}
+              <div className="absolute bottom-2.5 left-3 flex items-center gap-1 rounded bg-black/65 px-2 py-0.5 text-[11px] font-medium text-white">
+                {p.is_muted && (
+                  <svg aria-hidden="true" className="size-3 shrink-0" viewBox="0 0 24 24" fill="none">
+                    <path d="M12 2.5a3 3 0 0 0-3 3v6.5a3 3 0 0 0 6 0V5.5a3 3 0 0 0-3-3Z" stroke="currentColor" strokeWidth="2" />
+                    <path d="M4.5 19.5 19.5 4.5" stroke="#ef4444" strokeWidth="2.4" strokeLinecap="round" />
+                  </svg>
+                )}
+                <span>{p.display_name}</span>
               </div>
             </div>
           ))}
           {!preferences.reactionsByToolbar && <div role="status" className="pointer-events-none absolute inset-x-0 bottom-[16%] z-10 flex justify-center">{reaction}</div>}
         </div>
-
-        {/* Side Panel: Participants or Chat */}
-        {sidePanel && (
-          <aside className="fixed inset-y-0 right-0 z-40 flex w-80 shrink-0 flex-col border-l border-zinc-800 bg-[#1A1D21] shadow-2xl md:static md:shadow-none">
-            <div className="flex items-center justify-between border-b border-zinc-800 px-4 py-3">
-              <h2 className="text-sm font-semibold">
-                {sidePanel === "participants"
-                  ? `Participants (${participants.length || 1})`
-                  : sidePanel === "host-tools"
-                  ? "Host tools"
-                  : sidePanel === "notes"
-                  ? "My Notes"
-                  : "In-Meeting Chat"}
-              </h2>
-              <button
-                type="button"
-                onClick={() => setSidePanel(null)}
-                className="text-xs text-zinc-400 hover:text-white"
-              >
-                ✕
-              </button>
-            </div>
-
-            {sidePanel === "participants" ? (
-              <div className="flex flex-1 flex-col overflow-hidden">
-                {isHost && waitingParticipants.length > 0 && (
-                  <div className="border-b border-zinc-800 bg-zinc-900/50 p-3">
-                    <div className="mb-2 text-xs font-semibold uppercase tracking-wider text-amber-400">
-                      Waiting Room ({waitingParticipants.length})
-                    </div>
-                    <ul className="space-y-2 text-sm">
-                      {waitingParticipants.map((p) => (
-                        <li
-                          key={p.id}
-                          className="flex items-center justify-between gap-2 rounded-lg bg-zinc-950/70 px-3 py-2"
-                        >
-                          <span className="truncate">{p.display_name}</span>
-                          <div className="flex shrink-0 gap-1.5">
-                            <button
-                              type="button"
-                              onClick={() => handleAdmitParticipant(p.id)}
-                              className="rounded bg-[#0B5CFF] px-2.5 py-0.5 text-[11px] font-medium text-white hover:bg-[#0047D1]"
-                            >
-                              Admit
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleRemoveParticipant(p.id)}
-                              className="rounded bg-red-600/20 px-2 py-0.5 text-[11px] font-medium text-red-400 hover:bg-red-600/35"
-                            >
-                              Remove
-                            </button>
-                          </div>
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                )}
-                <button
-            type="button"
-            onClick={toggleRecording}
-            className={`flex flex-col items-center gap-1 rounded-xl px-3 py-1.5 text-[11px] font-medium transition ${
-              recording
-                ? "text-red-400 hover:bg-zinc-800"
-                : "text-zinc-300 hover:bg-zinc-800"
-            }`}
-          >
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor">
-              <circle cx="12" cy="12" r="7" />
-            </svg>
-            <span>{recording ? "Stop Rec" : "Record"}</span>
-          </button>
-          {isHost && (
-                  <div className="border-b border-zinc-800 px-4 py-2.5">
-                    <button
-                      type="button"
-                      onClick={handleMuteAll}
-                      className="w-full rounded-lg border border-zinc-700 bg-zinc-800 py-1.5 text-xs font-medium text-zinc-100 transition hover:bg-zinc-700"
-                    >
-                      Mute all
-                    </button>
-                  </div>
-                )}
-                <ul className="flex-1 space-y-2 overflow-y-auto p-4 text-sm">
-                  {participants.length ? (
-                    participants.map((p) => (
-                      <li
-                        key={p.id}
-                        className="flex items-center justify-between gap-2 rounded-lg bg-zinc-900/80 px-3 py-2"
-                      >
-                        <div className="flex min-w-0 items-center gap-2.5">
-                          <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#0B5CFF] text-xs font-semibold">
-                            {getInitials(p.display_name)}
-                          </span>
-                          <span className="truncate">{p.display_name}</span>
-                          {p.is_muted && (
-                            <span className="text-[10px] text-red-400">Muted</span>
-                          )}
-                        </div>
-                        <div className="flex shrink-0 items-center gap-2">
-                          <span className="text-xs capitalize text-zinc-400">
-                            {p.role}
-                          </span>
-                          {isHost && p.role !== "host" && (
-                            <button
-                              type="button"
-                              onClick={() => handleRemoveParticipant(p.id)}
-                              className="rounded bg-red-600/20 px-2 py-0.5 text-[11px] font-medium text-red-400 hover:bg-red-600/35"
-                            >
-                              Remove
-                            </button>
-                          )}
-                        </div>
-                      </li>
-                    ))
-                  ) : (
-                    <li className="rounded-lg bg-zinc-900/80 px-3 py-2">
-                      {displayName || "You"}
-                    </li>
-                  )}
-                </ul>
-              </div>
-            ) : sidePanel === "notes" ? (
-              <div className="flex flex-1 flex-col p-4">
-                <textarea
-                  value={notesText}
-                  onChange={(e) => setNotesText(e.target.value)}
-                  placeholder="Write your meeting notes here... (auto-saved)"
-                  className="flex-1 resize-none rounded-xl border border-zinc-700 bg-zinc-950 p-3 text-sm text-zinc-100 placeholder-zinc-500 focus:border-[#0B5CFF] focus:outline-none"
-                />
-                <div className="mt-3 flex items-center justify-between">
-                  <span className="text-[11px] text-zinc-500">Auto-saved locally</span>
-                  <button
-                    type="button"
-                    onClick={handleDownloadNotes}
-                    disabled={!notesText.trim()}
-                    className="rounded-lg bg-[#0B5CFF] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#0047D1] disabled:opacity-50"
-                  >
-                    Download .txt
-                  </button>
-                </div>
-              </div>
-            ) : sidePanel === "host-tools" ? (
-              <div className="flex-1 space-y-5 overflow-y-auto p-4 text-sm">
-                <div className="space-y-3">
-                  <div className="text-xs font-semibold uppercase tracking-wider text-zinc-400">
-                    Meeting controls
-                  </div>
-                  {(
-                    [
-                      ["waitingRoom", "Waiting room"],
-                      ["lockMeeting", "Lock meeting"],
-                    ] as const
-                  ).map(([key, label]) => (
-                    <label
-                      key={key}
-                      className="flex cursor-pointer items-center justify-between rounded-lg bg-zinc-900/70 px-3 py-2"
-                    >
-                      <span>{label}</span>
-                      <input
-                        type="checkbox"
-                        checked={hostSettings[key]}
-                        onChange={() =>
-                          setHostSettings((s) => ({ ...s, [key]: !s[key] }))
-                        }
-                        className="h-4 w-4 accent-[#0B5CFF]"
-                      />
-                    </label>
-                  ))}
-                </div>
-
-                <div className="space-y-3">
-                  <div className="text-xs font-semibold uppercase tracking-wider text-zinc-400">
-                    Participant permissions
-                  </div>
-                  {(
-                    [
-                      ["unmuteSelf", "Unmute self"],
-                      ["startVideo", "Start video"],
-                      ["chat", "Chat"],
-                      ["renameSelf", "Rename self"],
-                    ] as const
-                  ).map(([key, label]) => (
-                    <label
-                      key={key}
-                      className="flex cursor-pointer items-center justify-between rounded-lg bg-zinc-900/70 px-3 py-2"
-                    >
-                      <span>{label}</span>
-                      <input
-                        type="checkbox"
-                        checked={hostSettings[key]}
-                        onChange={() =>
-                          setHostSettings((s) => ({ ...s, [key]: !s[key] }))
-                        }
-                        className="h-4 w-4 accent-[#0B5CFF]"
-                      />
-                    </label>
-                  ))}
-                </div>
-              </div>
-            ) : (
-              <div className="flex flex-1 flex-col">
-                <div className="flex-1 space-y-2 overflow-y-auto p-4 text-sm">
-                  {messages.length === 0 ? (
-                    <p className="text-xs text-zinc-500">
-                      No messages yet. Say hello!
-                    </p>
-                  ) : (
-                    messages.map((m, i) => (
-                      <div key={i} className="rounded-lg bg-zinc-900/80 p-2.5">
-                        <div className="text-xs font-semibold text-[#60A5FA]">
-                          {preferences.chatAvatars && <span aria-hidden="true" className="mr-2 inline-grid size-6 place-items-center rounded-full bg-indigo-900 text-indigo-100">{getInitials(m.sender)}</span>}
-                          {m.sender}
-                        </div>
-                        <div className="mt-0.5 text-zinc-200">{m.text}</div>
-                      </div>
-                    ))
-                  )}
-                </div>
-                <form
-                  onSubmit={handleSendChat}
-                  className="flex gap-2 border-t border-zinc-800 p-3"
-                >
-                  <input
-                    type="text"
-                    disabled={!hostSettings.chat}
-                    placeholder={
-                      hostSettings.chat
-                        ? "Type a message..."
-                        : "Chat disabled by host"
-                    }
-                    value={chatInput}
-                    onChange={(e) => setChatInput(e.target.value)}
-                    className="flex-1 rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-1.5 text-xs text-white focus:border-[#0B5CFF] focus:outline-none disabled:opacity-50"
-                  />
-                  <button
-                    type="submit"
-                    disabled={!hostSettings.chat}
-                    className="rounded-lg bg-[#0B5CFF] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#0047D1] disabled:opacity-50"
-                  >
-                    Send
-                  </button>
-                </form>
-              </div>
-            )}
-          </aside>
         )}
-      </main>
 
-      {/* Bottom Toolbar */}
-      <footer className="relative flex flex-wrap items-center justify-between gap-y-1 border-t border-zinc-800 bg-[#1A1D21] px-2 py-2 sm:px-4">
+        {/* Always play remote WebRTC audio across Grid, Speaker, and Screen Share modes */}
+        {remoteStreams.map(({ peerId, stream }) => (
+          <audio
+            key={`audio-${peerId}`}
+            autoPlay
+            playsInline
+            ref={(el) => {
+              if (!el) {
+                remoteAudioRefs.current.delete(peerId);
+                return;
+              }
+              remoteAudioRefs.current.set(peerId, el);
+              const audioTracks = stream.getAudioTracks();
+              if (audioTracks.length === 0) return;
+              const currentTracks =
+                el.srcObject instanceof MediaStream ? el.srcObject.getAudioTracks() : [];
+              if (
+                currentTracks.length !== audioTracks.length ||
+                currentTracks[0]?.id !== audioTracks[0]?.id
+              ) {
+                el.srcObject = new MediaStream(audioTracks);
+                if (speakerId) void el.setSinkId?.(speakerId).catch(() => {});
+                el.play().catch((error) => {
+                  if (error?.name !== "AbortError") setAudioBlocked(true);
+                });
+              }
+            }}
+          />
+        ))}
+
+      </section>
+
+      {/* Compact Zoom Bottom Toolbar */}
+      <footer className="relative flex shrink-0 flex-wrap items-center justify-between gap-y-1 bg-[#0c0d0f] px-3 py-1.5 sm:px-4">
         {preferences.reactionsByToolbar && <div role="status" className="pointer-events-none absolute inset-x-0 bottom-full z-10 mb-2 flex justify-center">{reaction}</div>}
-        <div className="flex items-center gap-1">
+        <div className="flex items-center gap-1" data-popover-root>
           <MeetingMediaControl
             label={micOn ? "Audio" : "Unmute"}
             optionsLabel="Audio options"
@@ -1639,9 +1437,20 @@ function MeetingRoomContent() {
             onToggle={microphone.toggle}
             onMenu={() => setActivePopover((current) => current === "audio" ? null : "audio")}
             icon={
-              <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                <path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z" />
-                <path d="M19 10v2a7 7 0 0 1-14 0v-2M12 19v3m-3 0h6" />
+              <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none">
+                <path
+                  d="M12 2.5a3 3 0 0 0-3 3v6.5a3 3 0 0 0 6 0V5.5a3 3 0 0 0-3-3ZM18.5 11v1a6.5 6.5 0 0 1-13 0v-1M12 18.5V22m-3 0h6"
+                  stroke="currentColor"
+                  strokeWidth="1.8"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+                {!micOn && (
+                  <>
+                    <path d="M4.5 19.5 19.5 4.5" stroke="#111317" strokeWidth="3.6" strokeLinecap="round" />
+                    <path d="M4.5 19.5 19.5 4.5" stroke="#ef4444" strokeWidth="2.1" strokeLinecap="round" />
+                  </>
+                )}
               </svg>
             }
           >
@@ -1651,16 +1460,22 @@ function MeetingRoomContent() {
             <button type="button" onClick={() => openSettings("Audio")} className="rounded-lg px-2 py-1.5 text-left hover:bg-white/10">Audio settings</button>
           </MeetingMediaControl>
           <MeetingMediaControl
-            label={camOn ? "Video" : "Start Video"}
+            label={camOn ? "Stop Video" : "Video"}
             optionsLabel="Video options"
             enabled={camOn}
             open={activePopover === "video"}
             onToggle={camera.toggle}
             onMenu={() => setActivePopover((current) => current === "video" ? null : "video")}
             icon={
-              <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                <polygon points="23 7 16 12 23 17 23 7" />
-                <rect x="1" y="5" width="15" height="14" rx="2" />
+              <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none">
+                <rect x="2" y="6" width="14" height="12" rx="2.5" stroke="currentColor" strokeWidth="1.8" />
+                <path d="m16 10 5.5-3.2v10.4L16 14" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+                {!camOn && (
+                  <>
+                    <path d="M4.5 19.5 19.5 4.5" stroke="#111317" strokeWidth="3.6" strokeLinecap="round" />
+                    <path d="M4.5 19.5 19.5 4.5" stroke="#ef4444" strokeWidth="2.1" strokeLinecap="round" />
+                  </>
+                )}
               </svg>
             }
           >
@@ -1671,49 +1486,82 @@ function MeetingRoomContent() {
           </MeetingMediaControl>
         </div>
 
-        <div className="flex flex-wrap items-center gap-1">
-          <button
-            type="button"
-            onClick={() =>
-              setSidePanel((p) => (p === "participants" ? null : "participants"))
-            }
-            className={`flex flex-col items-center gap-1 rounded-xl px-3 py-1.5 text-[11px] font-medium transition ${
-              sidePanel === "participants"
-                ? "bg-zinc-800 text-white"
-                : "text-zinc-300 hover:bg-zinc-800"
-            }`}
-          >
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-              <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" />
-              <circle cx="9" cy="7" r="4" />
-            </svg>
-            <span>Participants ({participants.length || 1})</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setSidePanel((p) => (p === "chat" ? null : "chat"))}
-            className={`flex flex-col items-center gap-1 rounded-xl px-3 py-1.5 text-[11px] font-medium transition ${
-              sidePanel === "chat"
-                ? "bg-zinc-800 text-white"
-                : "text-zinc-300 hover:bg-zinc-800"
-            }`}
-          >
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-              <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
-            </svg>
-            <span>Chat</span>
-          </button>
-          <div className="sm:relative">
+        <div className="flex flex-wrap items-center gap-0.5">
+          <div className="flex items-center">
+            <button
+              type="button"
+              onClick={() =>
+                setSidePanel((p) => (p === "participants" ? null : "participants"))
+              }
+              className={`flex flex-col items-center gap-0.5 rounded-lg px-2 py-1 text-[11px] leading-tight transition ${
+                sidePanel === "participants"
+                  ? "bg-zinc-800/90 text-white"
+                  : "text-zinc-200 hover:bg-zinc-800/80"
+              }`}
+            >
+              <span className="relative inline-flex items-center justify-center">
+                <svg aria-hidden="true" width="19" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                  <circle cx="9" cy="7.5" r="3.25" />
+                  <path d="M3 19v-1.25A4.25 4.25 0 0 1 7.25 13.5h3.5A4.25 4.25 0 0 1 15 17.75V19" />
+                  <circle cx="16.5" cy="9" r="2.25" />
+                  <path d="M17.5 13.75A3.25 3.25 0 0 1 21 17v2" />
+                </svg>
+                <span className="ml-0.5 self-start text-[10px] leading-none font-semibold tabular-nums text-zinc-200">
+                  {admittedParticipants.length || 1}
+                </span>
+              </span>
+              <span>Participants</span>
+            </button>
+            <button
+              type="button"
+              aria-label="Participants options"
+              onClick={() => setSidePanel("participants")}
+              className="hidden h-8 w-4 place-items-center rounded text-zinc-400 hover:bg-zinc-800/80 hover:text-zinc-200 sm:grid"
+            >
+              <svg aria-hidden="true" width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.75">
+                <path d="m4 10 4-4 4 4" strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
+            </button>
+          </div>
+
+          <div className="flex items-center">
+            <button
+              type="button"
+              onClick={() => setSidePanel((p) => (p === "chat" ? null : "chat"))}
+              className={`flex flex-col items-center gap-0.5 rounded-lg px-2 py-1 text-[11px] leading-tight transition ${
+                sidePanel === "chat"
+                  ? "bg-zinc-800/90 text-white"
+                  : "text-zinc-200 hover:bg-zinc-800/80"
+              }`}
+            >
+              <svg aria-hidden="true" width="18" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M5 4.5h14A2.5 2.5 0 0 1 21.5 7v8a2.5 2.5 0 0 1-2.5 2.5H9.5L4.5 21v-3.5H5A2.5 2.5 0 0 1 2.5 15V7A2.5 2.5 0 0 1 5 4.5Z" />
+              </svg>
+              <span>Chat</span>
+            </button>
+            <button
+              type="button"
+              aria-label="Chat options"
+              onClick={() => setSidePanel("chat")}
+              className="hidden h-8 w-4 place-items-center rounded text-zinc-400 hover:bg-zinc-800/80 hover:text-zinc-200 sm:grid"
+            >
+              <svg aria-hidden="true" width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.75">
+                <path d="m4 10 4-4 4 4" strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
+            </button>
+          </div>
+
+          <div className="sm:relative" data-popover-root>
             <button
               type="button"
               aria-expanded={activePopover === "react"}
               onClick={() =>
                 setActivePopover((p) => (p === "react" ? null : "react"))
               }
-              className="flex flex-col items-center gap-1 rounded-xl px-3 py-1.5 text-[11px] font-medium text-zinc-300 transition hover:bg-zinc-800"
+              className="flex flex-col items-center gap-0.5 rounded-lg px-2 py-1 text-[11px] leading-tight text-zinc-200 transition hover:bg-zinc-800/80"
             >
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                <path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z" />
+              <svg aria-hidden="true" width="18" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M20.4 5.4a5.2 5.2 0 0 0-7.4 0L12 6.5l-1-1.1a5.2 5.2 0 0 0-7.4 7.4l1 1L12 21l7.4-7.2 1-1a5.2 5.2 0 0 0 0-7.4Z" />
               </svg>
               <span>React</span>
             </button>
@@ -1740,77 +1588,133 @@ function MeetingRoomContent() {
               </div>
             )}
           </div>
-          <button
-            type="button"
-            onClick={toggleShareScreen}
-            className={`flex flex-col items-center gap-1 rounded-xl px-3 py-1.5 text-[11px] font-medium transition ${
-              sharingScreen
-                ? "text-emerald-400 hover:bg-zinc-800"
-                : "text-zinc-300 hover:bg-zinc-800"
-            }`}
-          >
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-              <rect x="2" y="3" width="20" height="14" rx="2" />
-              <polyline points="8 21 12 17 16 21" />
-            </svg>
-            <span>Share</span>
-          </button>
+
+          <div className="relative flex items-center" data-popover-root>
+            <button
+              type="button"
+              onClick={toggleShareScreen}
+              className={`flex flex-col items-center gap-0.5 rounded-lg px-2 py-1 text-[11px] leading-tight transition ${
+                sharingScreen
+                  ? "text-emerald-400 hover:bg-zinc-800/80"
+                  : "text-zinc-200 hover:bg-zinc-800/80"
+              }`}
+            >
+              <svg aria-hidden="true" width="18" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                <rect x="3" y="4" width="18" height="15" rx="3" />
+                <path d="M12 15V8.5m0 0-3 3m3-3 3 3" />
+              </svg>
+              <span>{sharingScreen ? "Stop Share" : "Share"}</span>
+            </button>
+            <button
+              type="button"
+              aria-label="Share options"
+              aria-expanded={activePopover === "share"}
+              onClick={() =>
+                setActivePopover((p) => (p === "share" ? null : "share"))
+              }
+              className="hidden h-8 w-4 place-items-center rounded text-zinc-400 hover:bg-zinc-800/80 hover:text-zinc-200 sm:grid"
+            >
+              <svg aria-hidden="true" width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.75">
+                <path d="m4 10 4-4 4 4" strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
+            </button>
+
+            {activePopover === "share" && (
+              <div className="absolute bottom-full left-1/2 z-50 mb-2 w-60 -translate-x-1/2 rounded-xl border border-zinc-700/80 bg-[#18191c] py-1.5 text-xs text-zinc-200 shadow-2xl">
+                <button
+                  type="button"
+                  onClick={toggleShareScreen}
+                  className="flex w-full items-center justify-between px-3.5 py-2 text-left hover:bg-white/10"
+                >
+                  <span>{sharingScreen ? "Stop sharing" : "Share Screen / Window / Tab"}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={startBoardShare}
+                  className="flex w-full items-center justify-between px-3.5 py-2 text-left hover:bg-white/10"
+                >
+                  <span>Share Whiteboard (with Annotate)</span>
+                </button>
+                <div className="my-1 border-t border-zinc-800" />
+                <label className="flex cursor-pointer items-center justify-between px-3.5 py-1.5 hover:bg-white/10">
+                  <span>Share with system audio</span>
+                  <input
+                    type="checkbox"
+                    checked={shareAudio}
+                    onChange={(e) => setShareAudio(e.target.checked)}
+                    className="size-3.5 accent-[#0d6bde]"
+                  />
+                </label>
+              </div>
+            )}
+          </div>
+
           <button
             type="button"
             onClick={toggleRecording}
-            className={`flex flex-col items-center gap-1 rounded-xl px-3 py-1.5 text-[11px] font-medium transition ${
+            className={`flex flex-col items-center gap-0.5 rounded-lg px-2 py-1 text-[11px] leading-tight transition ${
               recording
-                ? "text-red-400 hover:bg-zinc-800"
-                : "text-zinc-300 hover:bg-zinc-800"
+                ? "text-red-400 hover:bg-zinc-800/80"
+                : "text-zinc-200 hover:bg-zinc-800/80"
             }`}
           >
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor">
-              <circle cx="12" cy="12" r="7" />
+            <svg aria-hidden="true" width="18" height="17" viewBox="0 0 24 24" fill="currentColor">
+              <circle cx="12" cy="12" r="6" />
             </svg>
             <span>{recording ? "Stop Rec" : "Record"}</span>
           </button>
+
           {isHost && (
             <button
               type="button"
               onClick={() =>
                 setSidePanel((p) => (p === "host-tools" ? null : "host-tools"))
               }
-              className={`flex flex-col items-center gap-1 rounded-xl px-3 py-1.5 text-[11px] font-medium transition ${
+              className={`flex flex-col items-center gap-0.5 rounded-lg px-2 py-1 text-[11px] leading-tight transition ${
                 sidePanel === "host-tools"
-                  ? "bg-zinc-800 text-white"
-                  : "text-zinc-300 hover:bg-zinc-800"
+                  ? "bg-zinc-800/90 text-white"
+                  : "text-zinc-200 hover:bg-zinc-800/80"
               }`}
             >
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+              <svg aria-hidden="true" width="18" height="17" viewBox="0 0 24 24" fill="none">
+                <path
+                  d="M12 2.5 4.5 5.2v6.1c0 5 3.2 8.7 7.5 10.2 4.3-1.5 7.5-5.2 7.5-10.2V5.2L12 2.5Z"
+                  stroke="currentColor"
+                  strokeWidth="1.8"
+                  strokeLinejoin="round"
+                />
+                <path d="M12 3.2 5.4 5.6V12H12V3.2Z" fill="currentColor" />
+                <path d="M12 12v8.7c3.6-1.3 6.4-4.5 6.6-8.7H12Z" fill="currentColor" />
               </svg>
               <span>Host tools</span>
             </button>
           )}
-          <div className="relative">
+
+          <div className="relative" data-popover-root>
             <button
               type="button"
               onClick={() =>
                 setActivePopover((p) => (p === "more" ? null : "more"))
               }
-              className="flex flex-col items-center gap-1 rounded-xl px-3 py-1.5 text-[11px] font-medium text-zinc-300 transition hover:bg-zinc-800"
+              className="flex flex-col items-center gap-0.5 rounded-lg px-2 py-1 text-[11px] leading-tight text-zinc-200 transition hover:bg-zinc-800/80"
             >
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor">
-                <circle cx="5" cy="12" r="2" />
-                <circle cx="12" cy="12" r="2" />
-                <circle cx="19" cy="12" r="2" />
+              <svg aria-hidden="true" width="18" height="17" viewBox="0 0 24 24" fill="none">
+                <circle cx="12" cy="12" r="9.25" stroke="currentColor" strokeWidth="1.75" />
+                <circle cx="8" cy="12" r="1.25" fill="currentColor" />
+                <circle cx="12" cy="12" r="1.25" fill="currentColor" />
+                <circle cx="16" cy="12" r="1.25" fill="currentColor" />
               </svg>
               <span>More</span>
             </button>
             {activePopover === "more" && (
-              <div className="absolute right-0 bottom-14 z-50 grid w-64 grid-cols-3 gap-2 rounded-xl border border-zinc-700 bg-[#1E2228] p-3 text-center text-[11px] shadow-2xl">
+              <div className="absolute right-0 bottom-14 z-50 grid w-72 grid-cols-3 gap-2 rounded-xl border border-zinc-700 bg-[#1E2228] p-3 text-center text-[11px] shadow-2xl">
                 <button
                   type="button"
                   onClick={() => {
                     setCaptionsOn((c) => !c);
                     setActivePopover(null);
                   }}
-                  className="rounded-lg p-2 hover:bg-zinc-800"
+                  className="whitespace-nowrap rounded-lg p-2 hover:bg-zinc-800"
                 >
                   {captionsOn ? "Hide Captions" : "Show Captions"}
                 </button>
@@ -1820,21 +1724,21 @@ function MeetingRoomContent() {
                     setWhiteboardOpen(true);
                     setActivePopover(null);
                   }}
-                  className="rounded-lg p-2 hover:bg-zinc-800"
+                  className="whitespace-nowrap rounded-lg p-2 hover:bg-zinc-800"
                 >
                   Whiteboards
                 </button>
                 <button
                   type="button"
                   onClick={() => openSettings("General")}
-                  className="rounded-lg p-2 hover:bg-zinc-800"
+                  className="whitespace-nowrap rounded-lg p-2 hover:bg-zinc-800"
                 >
                   Settings
                 </button>
                 <button
                   type="button"
                   onClick={() => setActivePopover(null)}
-                  className="col-span-2 rounded-lg p-2 hover:bg-zinc-800"
+                  className="col-span-3 whitespace-nowrap rounded-lg p-2 hover:bg-zinc-800"
                 >
                   Stop Incoming Video
                 </button>
@@ -1843,14 +1747,355 @@ function MeetingRoomContent() {
           </div>
         </div>
 
-        <button
-          type="button"
-          onClick={handleLeave}
-          className="rounded-xl bg-red-600 px-4 py-2 text-xs font-semibold text-white transition hover:bg-red-500"
-        >
-          End
-        </button>
+        <div className="relative">
+          <button
+            type="button"
+            onClick={() => {
+              if (isHost) {
+                setEndConfirmOpen((o) => !o);
+              } else {
+                void handleLeave(false);
+              }
+            }}
+            className="flex flex-col items-center gap-0.5 rounded-lg px-2.5 py-1 text-[11px] leading-tight text-zinc-100 transition hover:bg-zinc-800/80"
+          >
+            <svg aria-hidden="true" width="19" height="17" viewBox="0 0 24 24" fill="none">
+              <path
+                d="M7.5 3h9l4.5 4.5v9L16.5 21h-9L3 16.5v-9L7.5 3Z"
+                fill="#e02828"
+              />
+              <path
+                d="m9.5 9.5 5 5m0-5-5 5"
+                stroke="#ffffff"
+                strokeWidth="2"
+                strokeLinecap="round"
+              />
+            </svg>
+            <span>{isHost ? "End" : "Leave"}</span>
+          </button>
+
+          {endConfirmOpen && isHost && (
+            <div className="absolute right-0 bottom-12 z-50 w-52 space-y-2 rounded-xl border border-zinc-700 bg-[#1E2228] p-3 shadow-2xl">
+              <button
+                type="button"
+                onClick={() => {
+                  setEndConfirmOpen(false);
+                  void handleLeave(true);
+                }}
+                className="w-full rounded-lg bg-red-600 py-2 text-xs font-semibold text-white hover:bg-red-500"
+              >
+                End Meeting for All
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setEndConfirmOpen(false);
+                  void handleLeave(false);
+                }}
+                className="w-full rounded-lg bg-zinc-800 py-2 text-xs font-medium text-zinc-200 hover:bg-zinc-700"
+              >
+                Leave Meeting
+              </button>
+              <button
+                type="button"
+                onClick={() => setEndConfirmOpen(false)}
+                className="w-full rounded-lg py-1.5 text-xs text-zinc-400 hover:text-white"
+              >
+                Cancel
+              </button>
+            </div>
+          )}
+        </div>
       </footer>
+      </div>
+
+      {/* Full-Height Zoom Docked Right Panel (Participants / Chat / Host tools / Notes) */}
+      {sidePanel && (
+        <aside className="fixed inset-y-0 right-0 z-40 flex w-[304px] shrink-0 flex-col bg-[#1b1c1f] shadow-2xl md:static md:m-1.5 md:ml-1.5 md:rounded-xl md:border md:border-zinc-800/80 md:shadow-none">
+          <div className="relative flex items-center justify-center border-b border-zinc-800/70 px-4 py-2.5">
+            <h2 className="text-[13px] font-semibold text-zinc-100">
+              {sidePanel === "participants"
+                ? `Participants (${admittedParticipants.length || 1})`
+                : sidePanel === "host-tools"
+                ? "Host tools"
+                : sidePanel === "notes"
+                ? "My Notes"
+                : "In-Meeting Chat"}
+            </h2>
+            <button
+              type="button"
+              aria-label="Close side panel"
+              onClick={() => setSidePanel(null)}
+              className="absolute right-3 grid size-6 place-items-center rounded text-zinc-400 hover:bg-white/10 hover:text-white"
+            >
+              <svg aria-hidden="true" className="size-3.5" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.9">
+                <path d="m6 6 8 8M14 6l-8 8" strokeLinecap="round" />
+              </svg>
+            </button>
+          </div>
+
+          {sidePanel === "participants" ? (
+            <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+              {isHost && waitingParticipants.length > 0 && (
+                <div className="border-b border-zinc-800/80 bg-zinc-900/50 p-3">
+                  <div className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-amber-400">
+                    Waiting Room ({waitingParticipants.length})
+                  </div>
+                  <ul className="space-y-1.5 text-xs">
+                    {waitingParticipants.map((p) => (
+                      <li
+                        key={p.id}
+                        className="flex items-center justify-between gap-2 rounded-lg bg-zinc-950/70 px-2.5 py-1.5"
+                      >
+                        <span className="truncate">{p.display_name}</span>
+                        <div className="flex shrink-0 gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => handleAdmitParticipant(p.id)}
+                            className="rounded bg-[#0d6bde] px-2 py-0.5 text-[11px] font-medium text-white hover:bg-[#0b5ed7]"
+                          >
+                            Admit
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveParticipant(p.id)}
+                            className="rounded bg-red-600/20 px-2 py-0.5 text-[11px] font-medium text-red-400 hover:bg-red-600/35"
+                          >
+                            Remove
+                          </button>
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
+              <ul className="flex-1 space-y-0.5 overflow-y-auto px-2 py-2 text-[13px]">
+                {admittedParticipants.length ? (
+                  admittedParticipants.map((p) => {
+                    const isSelfRow =
+                      p.display_name.toLowerCase() === (displayName || "").toLowerCase();
+                    const rowMuted = isSelfRow ? !micOn : Boolean(p.is_muted);
+                    const rowVideoOff = isSelfRow ? !camOn : false;
+                    return (
+                      <li
+                        key={p.id}
+                        className="flex items-center justify-between gap-2 rounded-lg px-2 py-1.5 hover:bg-white/5"
+                      >
+                        <div className="flex min-w-0 items-center gap-2.5">
+                          <span
+                            className={`grid size-7 shrink-0 place-items-center rounded-[8px] text-[11px] font-medium text-white ${
+                              p.role === "host" ? "bg-[#9c3ee6]" : "bg-[#0d6bde]"
+                            }`}
+                          >
+                            {getInitials(p.display_name)}
+                          </span>
+                          <span className="truncate text-zinc-100">
+                            {p.display_name}
+                            <span className="ml-1 text-zinc-400">
+                              {p.role === "host" && isSelfRow
+                                ? "(Host, me)"
+                                : p.role === "host"
+                                  ? "(Host)"
+                                  : isSelfRow
+                                    ? "(me)"
+                                    : ""}
+                            </span>
+                          </span>
+                        </div>
+
+                        <div className="flex shrink-0 items-center gap-1.5">
+                          {rowMuted && (
+                            <svg aria-label="Muted" className="size-3.5 text-zinc-400" viewBox="0 0 24 24" fill="none">
+                              <path d="M12 2.5a3 3 0 0 0-3 3v6.5a3 3 0 0 0 6 0V5.5a3 3 0 0 0-3-3ZM18.5 11v1a6.5 6.5 0 0 1-13 0v-1" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" />
+                              <path d="M4.5 19.5 19.5 4.5" stroke="#ef4444" strokeWidth="2.1" strokeLinecap="round" />
+                            </svg>
+                          )}
+                          {rowVideoOff && (
+                            <svg aria-label="Video off" className="size-3.5 text-zinc-400" viewBox="0 0 24 24" fill="none">
+                              <rect x="2" y="6" width="14" height="12" rx="2.5" stroke="currentColor" strokeWidth="1.9" />
+                              <path d="m16 10 5-3v10l-5-3" stroke="currentColor" strokeWidth="1.9" />
+                              <path d="M4.5 19.5 19.5 4.5" stroke="#ef4444" strokeWidth="2.1" strokeLinecap="round" />
+                            </svg>
+                          )}
+                          {isHost && p.role !== "host" && (
+                            <button
+                              type="button"
+                              onClick={() => handleRemoveParticipant(p.id)}
+                              className="rounded bg-red-600/20 px-1.5 py-0.5 text-[11px] font-medium text-red-400 hover:bg-red-600/35"
+                            >
+                              Remove
+                            </button>
+                          )}
+                        </div>
+                      </li>
+                    );
+                  })
+                ) : (
+                  <li className="flex items-center gap-2.5 rounded-lg px-2 py-1.5">
+                    <span className="grid size-7 shrink-0 place-items-center rounded-[8px] bg-[#9c3ee6] text-[11px] font-medium text-white">
+                      {getInitials(displayName || "You")}
+                    </span>
+                    <span className="truncate">{displayName || "You"} (me)</span>
+                  </li>
+                )}
+              </ul>
+
+              {/* Zoom Participants Footer: Invite | Mute All | More */}
+              <div className="relative border-t border-zinc-800/70 px-3 py-2.5" data-popover-root>
+                {activePopover === "participants-more" && (
+                  <div className="absolute right-3 bottom-12 z-50 w-52 rounded-xl border border-zinc-700/80 bg-[#25262a] py-1.5 text-xs text-zinc-200 shadow-2xl">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setToast("Asked all participants to unmute");
+                        setTimeout(() => setToast(""), 2000);
+                        setActivePopover(null);
+                      }}
+                      className="block w-full px-3.5 py-1.5 text-left hover:bg-white/10"
+                    >
+                      Ask all to unmute
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setHostSettings((prev) => ({ ...prev, unmuteSelf: !prev.unmuteSelf }));
+                        setToast(hostSettings.unmuteSelf ? "Muted all upon entry" : "Participants allowed to unmute");
+                        setTimeout(() => setToast(""), 2000);
+                        setActivePopover(null);
+                      }}
+                      className="block w-full px-3.5 py-1.5 text-left hover:bg-white/10"
+                    >
+                      Mute all upon entry
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSidePanel("host-tools");
+                        setActivePopover(null);
+                      }}
+                      className="block w-full px-3.5 py-1.5 text-left hover:bg-white/10"
+                    >
+                      Host tools for participants
+                    </button>
+                  </div>
+                )}
+
+                <div className={`grid gap-2 ${isHost ? "grid-cols-3" : "grid-cols-1"}`}>
+                  <button
+                    type="button"
+                    onClick={handleCopyInvite}
+                    className="rounded-full bg-[#2a2b30] py-1.5 text-xs font-medium text-zinc-200 transition hover:bg-[#35373d]"
+                  >
+                    Invite
+                  </button>
+                  {isHost && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={handleMuteAll}
+                        className="rounded-full bg-[#2a2b30] py-1.5 text-xs font-medium text-zinc-200 transition hover:bg-[#35373d]"
+                      >
+                        Mute All
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setActivePopover((p) =>
+                            p === "participants-more" ? null : "participants-more"
+                          )
+                        }
+                        className={`rounded-full py-1.5 text-xs font-medium transition ${
+                          activePopover === "participants-more"
+                            ? "border border-[#0d6bde] bg-[#2a2b30] text-white"
+                            : "bg-[#2a2b30] text-zinc-200 hover:bg-[#35373d]"
+                        }`}
+                      >
+                        More
+                      </button>
+                    </>
+                  )}
+                </div>
+              </div>
+            </div>
+          ) : sidePanel === "notes" ? (
+            <div className="flex flex-1 flex-col p-4">
+              <textarea
+                value={notesText}
+                onChange={(e) => setNotesText(e.target.value)}
+                placeholder="Write your meeting notes here... (auto-saved)"
+                className="flex-1 resize-none rounded-xl border border-zinc-700 bg-zinc-950 p-3 text-sm text-zinc-100 placeholder-zinc-500 focus:border-[#0B5CFF] focus:outline-none"
+              />
+              <div className="mt-3 flex items-center justify-between">
+                <span className="text-[11px] text-zinc-500">Auto-saved locally</span>
+                <button
+                  type="button"
+                  onClick={handleDownloadNotes}
+                  disabled={!notesText.trim()}
+                  className="rounded-lg bg-[#0B5CFF] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#0047D1] disabled:opacity-50"
+                >
+                  Download .txt
+                </button>
+              </div>
+            </div>
+          ) : sidePanel === "host-tools" ? (
+            <HostToolsPanel
+              settings={hostSettings}
+              onToggle={(key: keyof HostSettings) =>
+                setHostSettings((s) => ({ ...s, [key]: !s[key] }))
+              }
+            />
+          ) : (
+            <div className="flex flex-1 flex-col">
+              <div className="flex-1 space-y-2 overflow-y-auto p-4 text-sm">
+                {messages.length === 0 ? (
+                  <p className="text-xs text-zinc-500">
+                    No messages yet. Say hello!
+                  </p>
+                ) : (
+                  messages.map((m, i) => (
+                    <div key={i} className="rounded-lg bg-zinc-900/80 p-2.5">
+                      <div className="text-xs font-semibold text-[#60A5FA]">
+                        {preferences.chatAvatars && <span aria-hidden="true" className="mr-2 inline-grid size-6 place-items-center rounded-full bg-indigo-900 text-indigo-100">{getInitials(m.sender)}</span>}
+                        {m.sender}
+                      </div>
+                      <div className="mt-0.5 text-zinc-200">{m.text}</div>
+                    </div>
+                  ))
+                )}
+              </div>
+              <form
+                onSubmit={handleSendChat}
+                className="flex gap-2 border-t border-zinc-800 p-3"
+              >
+                <input
+                  id="meeting-chat-input"
+                  name="message"
+                  type="text"
+                  aria-label="In-meeting chat message"
+                  disabled={!hostSettings.chat}
+                  placeholder={
+                    hostSettings.chat
+                      ? "Type a message..."
+                      : "Chat disabled by host"
+                  }
+                  value={chatInput}
+                  onChange={(e) => setChatInput(e.target.value)}
+                  className="flex-1 rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-1.5 text-xs text-white focus:border-[#0B5CFF] focus:outline-none disabled:opacity-50"
+                />
+                <button
+                  type="submit"
+                  disabled={!hostSettings.chat}
+                  className="rounded-lg bg-[#0B5CFF] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#0047D1] disabled:opacity-50"
+                >
+                  Send
+                </button>
+              </form>
+            </div>
+          )}
+        </aside>
+      )}
+
       {settingsSection && (
         <MeetingSettings
           section={settingsSection}
