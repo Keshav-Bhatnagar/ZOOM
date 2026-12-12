@@ -1,213 +1,215 @@
-<keshavBhatnagar><keshavBhatnagar>
-<keshavBhatnagar>
-<keshavBhatnagar>
-<keshavBhatnagar>
-<keshavBhatnagar>
-<keshavBhatnagar>
-<keshavBhatnagar>
-<keshavBhatnagar>
-<keshavBhatnagar>
-<keshavBhatnagar>
-<keshavBhatnagar>
-<keshavBhatnagar>
-<keshavBhatnagar>
-<keshavBhatnagar>
-<keshavBhatnagar>
-<keshavBhatnagar>
-<keshavBhatnagar>
-<keshavBhatnagar>
-<keshavBhatnagar>
-<keshavBhatnagar>
-<keshavBhatnagar>
-<keshavBhatnagar>
-<keshavBhatnagar>
-<keshavBhatnagar>
-<keshavBhatnagar>
-<keshavBhatnagar>
-<keshavBhatnagar>
-<keshavBhatnagar>
-<keshavBhatnagar>
-<keshavBhatnagar>
-<keshavBhatnagar>
-<keshavBhatnagar>
-<keshavBhatnagar>
-<keshavBhatnagar>
-<keshavBhatnagar>
-<keshavBhatnagar>
-<keshavBhatnagar>
-<keshavBhatnagar>
-<keshavBhatnagar>
-<keshavBhatnagar>
-<keshavBhatnagar>
-<keshavBhatnagar>
-<keshavBhatnagar>
-<keshavBhatnagar>
-<keshavBhatnagar>
-<keshavBhatnagar>
-<keshavBhatnagar>
-<keshavBhatnagar>
-<keshavBhatnagar>
-<keshavBhatnagar>
-<keshavBhatnagar>
-<keshavBhatnagar>
-<keshavBhatnagar>
 <keshavBhatnagar>
 
+<div align="center">
 
-# Zoom Workplace — Real-Time Video Conferencing Platform
+<h1>🎥 Zoom Workplace — Real-Time Video Conferencing Platform</h1>
+
+<p>
+  <strong>Browser-native video meetings, real-time Waiting Room moderation, weekly scheduling, collaborative screen annotation, and server-persisted recordings — structured end-to-end from Product UX to Real-Time Systems Engineering.</strong>
+</p>
+
+<!-- Visual Tech Stack Badges -->
+<p>
+  <img src="https://img.shields.io/badge/Next.js-16.5.1-000000?style=for-the-badge&logo=nextdotjs&logoColor=white" alt="Next.js 16.5.1" />
+  <img src="https://img.shields.io/badge/React-19.3.1-20232A?style=for-the-badge&logo=react&logoColor=61DAFB" alt="React 19.3.1" />
+  <img src="https://img.shields.io/badge/TypeScript-5.x-3178C6?style=for-the-badge&logo=typescript&logoColor=white" alt="TypeScript 5" />
+  <img src="https://img.shields.io/badge/Tailwind_CSS-4.3.3-06B6D4?style=for-the-badge&logo=tailwindcss&logoColor=white" alt="Tailwind CSS 4.3.3" />
+  <img src="https://img.shields.io/badge/FastAPI-0.115.6-009688?style=for-the-badge&logo=fastapi&logoColor=white" alt="FastAPI 0.115.6" />
+  <img src="https://img.shields.io/badge/SQLAlchemy-2.0.36-D71F00?style=for-the-badge&logo=sqlalchemy&logoColor=white" alt="SQLAlchemy 2.0.36" />
+  <img src="https://img.shields.io/badge/WebRTC-Peer_Mesh-333333?style=for-the-badge&logo=webrtc&logoColor=white" alt="WebRTC Peer Mesh" />
+  <img src="https://img.shields.io/badge/WebSockets-Room_Relay-0E71EB?style=for-the-badge&logo=socketdotio&logoColor=white" alt="WebSockets Room Relay" />
+  <img src="https://img.shields.io/badge/SQLite-FK_Enforced-003B57?style=for-the-badge&logo=sqlite&logoColor=white" alt="SQLite" />
+  <img src="https://img.shields.io/badge/Canvas-Live_Annotate-E34F26?style=for-the-badge&logo=html5&logoColor=white" alt="HTML5 Canvas Annotate" />
+</p>
+
+<!-- Feature & Domain Tag Pills -->
+<p>
+  <img src="https://img.shields.io/badge/Instant_10--Digit_Rooms-Live-FF742E?style=flat-square" alt="Instant Rooms" />
+  <img src="https://img.shields.io/badge/Waiting_Room-Zero--Polling_Admit-0E71EB?style=flat-square" alt="Waiting Room" />
+  <img src="https://img.shields.io/badge/Screen_Share-Viewer_%26_Annotate-10B981?style=flat-square" alt="Screen Share and Annotate" />
+  <img src="https://img.shields.io/badge/Recording-WebM_Server_Archive-EF4444?style=flat-square" alt="Session Recording" />
+  <img src="https://img.shields.io/badge/Calendar-Work_%26_Full_Week-6366F1?style=flat-square" alt="Calendar and Scheduler" />
+  <img src="https://img.shields.io/badge/Author-keshavBhatnagar-111827?style=flat-square" alt="Author keshavBhatnagar" />
+</p>
+
+<!-- Quick Section Navigation -->
+<p>
+  <a href="#product-explanation">🎯 Product Explanation</a> ·
+  <a href="#product-walkthrough">🖥️ Product Walkthrough</a> ·
+  <a href="#technical-shift">🔀 The Technical Shift</a> ·
+  <a href="#hld">🏗️ HLD &amp; Sequences</a> ·
+  <a href="#lld">🔬 LLD &amp; Contracts</a> ·
+  <a href="#trade-offs">⚖️ Trade-Offs</a> ·
+  <a href="#quick-start">🚀 Quick Start</a>
+</p>
+
+</div>
 
 <details open>
-<summary><strong>Project Metadata & Evaluation Snapshot</strong></summary>
+<summary><strong>📋 Evaluator Snapshot — Stack, Protocols &amp; Capabilities</strong></summary>
 
-- **Author Tag**: `<keshavBhatnagar>`
-- **Frontend Stack**: Next.js `16.5.1` (App Router, Turbopack), React `19.3.1`, TypeScript `^5`, Tailwind CSS `4.3.3`
-- **Backend Stack**: FastAPI `0.115.6`, Uvicorn `0.32.1`, SQLAlchemy `2.0.36`, Pydantic `2.10.3`, SQLite (`PRAGMA foreign_keys=ON`)
-- **Real-Time Transport**: FastAPI WebSocket Room Fan-Out (`/ws/meetings/{code}`) + WebRTC Peer-to-Peer Mesh (`RTCPeerConnection`, STUN, dynamic `replaceTrack`)
-- **Media & Collaboration APIs**: `getUserMedia`, `getDisplayMedia`, Web Audio `AudioContext` speaking detection, `MediaRecorder` (`.webm` upload), HTML5 `<canvas>` annotation & whiteboards, Web Speech API captions
+- **🏷️ Author Tag**: `<keshavBhatnagar>`
+- **🎨 Frontend**: Next.js `16.5.1` (App Router, Turbopack), React `19.3.1`, TypeScript `^5`, Tailwind CSS `4.3.3`
+- **⚡ Backend**: FastAPI `0.115.6`, Uvicorn `0.32.1`, SQLAlchemy `2.0.36`, Pydantic `2.10.3`, SQLite (`PRAGMA foreign_keys=ON`)
+- **📡 Real-Time Transport**: FastAPI WebSocket Room Fan-Out (`/ws/meetings/{code}`) + WebRTC Peer-to-Peer Mesh (`RTCPeerConnection`, STUN, in-place `replaceTrack`)
+- **🎙️ Collaboration & Media APIs**: `getUserMedia`, `getDisplayMedia`, Web Audio `AudioContext` speaking detection, `MediaRecorder` (`.webm` upload), HTML5 `<canvas>` annotation & whiteboards, Web Speech API captions
 
 </details>
 
-A full-stack, production-structured **Zoom Workplace** web application engineered with **Next.js (App Router)**, **FastAPI**, **SQLAlchemy 2.0**, **WebSockets**, and **WebRTC**. It delivers Zoom's exact workplace layout across scheduling, calendar management, instant meetings, Waiting Room host moderation, real-time multi-party audio/video/screen sharing, interactive screen annotation, and server-persisted session recordings.
-
 ---
 
-## Architecture & Feature Highlights at a Glance
+<a id="product-explanation"></a>
+## 🎯 1. Product Explanation — Vision, Problem & User Workflows
 
-| Layer | Technology & Implementation | Key Engineering Highlights |
+### 💡 What Problem This Solves
+Browser-first remote collaboration frequently breaks down into two extremes: lightweight WebRTC demos with no persistence or host governance, or bloated native downloads before a user can even schedule or join a quick call.
+
+This **Zoom Workplace** platform delivers the full operational lifecycle of a modern video conferencing workspace directly in the browser — from **calendar-driven scheduling** and **instant 10-digit meeting rooms** to **host-moderated Waiting Rooms**, **multi-party media calls**, **interactive screen annotation**, and **reproducible session recordings** — backed by a stateful REST + WebSocket backend.
+
+### 👥 Core Personas & Product Value
+
+| Persona | Primary Goals | Key Experience Delivered |
 | :--- | :--- | :--- |
-| **Workplace Shell** | Next.js App Router (`frontend/src/components/DashboardShell.tsx`) | Persistent sticky header with `Ctrl+K` meeting jump, `80px` left icon rail, pinned `Settings` dialog, responsive mobile navigation |
-| **Scheduling & Calendar** | `ScheduleMeetingForm`, `/calendar`, `/schedule` | Quick popup expanding to full two-column Zoom options (`Meeting ID`, `Passcode`, `Waiting Room`, `Encryption`, `Advanced`), 5/7-day grid with slot pre-fill |
-| **Real-Time Media** | `useWebRTC.ts`, `useMeetingMedia.ts`, `useMeetingDevices.ts` | Glare-free `myId > remoteId` offer arbitration, m-line order lock (`setRemoteDescription` before `replaceTrack`), 5s `getUserMedia` timeout guard, `AudioContext` speaking detection |
-| **Screen Share & Edit** | `ScreenShareStage.tsx`, `WhiteboardModal.tsx` | Full-stage viewer layout (`"You are viewing <Name>'s screen"`), `getDisplayMedia` + system audio, synchronous pointer `<canvas>` annotator (`Pen`, `Stamp`, `Spotlight`, `Eraser`, `Undo`/`Redo`, `.png` export) |
-| **Signaling & Rooms** | `backend/app/routers/ws.py` (`RoomManager`) | Room-scoped WebSocket relay, 50-message chat history replay on connect, WebRTC SDP/ICE relay, disconnect cleanup for guest records |
-| **REST & Persistence** | `backend/app/routers/meetings.py`, `crud.py`, `models.py` | Clean 3-layer Router → CRUD → ORM boundary, SQLite UTC datetime enforcement, cascading deletes, static `.webm` recording storage (`/recordings`) |
+| 🧑‍💼 **Host / Team Lead** | Launch or schedule structured meetings and maintain complete room control | 1-click **New Meeting** (`10-digit` code or Personal Meeting ID `923 846 2779`), **Work week / Full week** calendar scheduling, real-time Waiting Room **Admit / Remove**, **Mute All**, **Host tools** security locks, and local/server `.webm` recording |
+| 🙋 **Guest / Collaborator** | Join frictionlessly from a meeting ID or invite link without losing control of audio/video | Fast **Join Modal** parsing IDs or full URLs, pre-join mute/camera toggles, transparent **Waiting Room** lobby before hardware media turns on, live participant tiles with active-speaker rings, in-meeting chat, and emoji reactions |
+| 🎨 **Presenter / Educator** | Present screens or ideas interactively with remote attendees | Browser/tab/window screen sharing (`getDisplayMedia`) with system audio, full-stage remote viewer focus mode (`"You are viewing <Name>'s screen"`), and synchronous **Annotate** controls (`Pen`, `Stamp`, `Spotlight`, `Eraser`, `Undo`/`Redo`, `.png` export) |
+
+### 🧭 End-to-End User Journey
+
+```mermaid
+flowchart LR
+    Start(["🏠 Workplace Home (/)"]) --> Action{"Choose Entry Flow"}
+    Action -->|"Instant Launch"| NewMtg["🟠 New Meeting (10-digit ID / PMI)"]
+    Action -->|"Scheduled Event"| CalSched["📅 Calendar / Schedule Two-Column Form"]
+    Action -->|"Invite Link / Code"| JoinDlg["🔵 Join Modal (ID, URL, Audio/Video Prefs)"]
+
+    NewMtg --> LiveRoom
+    CalSched -->|"Start Now or Scheduled Time"| LiveRoom
+    JoinDlg -->|"Host Identity"| LiveRoom
+    JoinDlg -->|"Guest Identity"| WaitRoom["🛡️ Waiting Room Gate"]
+
+    WaitRoom -->|"Host clicks Admit (Instant Push)"| LiveRoom["🎥 Live Meeting Stage (/meeting/[code])"]
+    LiveRoom --> Collab["🤝 Audio/Video, Chat, Reactions & Host Tools"]
+    LiveRoom --> Share["🖥️ Screen Share / Whiteboard + 🖍️ Canvas Annotate"]
+    LiveRoom --> Rec["⏺️ Record Session (.webm) -> Server Archive"]
+    LiveRoom --> EndCall(["🛑 End / Leave -> Meeting History (/)"])
+```
+
+### ✨ Product Capabilities Summary
+
+| Icon | Capability | User-Facing Behavior | Built-In UX Safeguard |
+| :---: | :--- | :--- | :--- |
+| 🏠 | **Workplace Shell** | Persistent `64px` top bar (`Ctrl+K` quick meeting jump), `80px` left icon rail, pinned Settings dialog | Zero layout shift; responsive drawer collapse on narrower viewports |
+| 📅 | **Smart Scheduling** | Quick popup expands cleanly to full two-column Zoom options (`Passcode`, `Waiting Room`, `Encryption`, `Repeat`, `Advanced`) | End time auto-tracks `+30 min` ahead; clicking calendar slots pre-fills exact date & hour |
+| 🛡️ | **Waiting Room** | Guests wait safely outside the live call until explicitly admitted by the Host | Hardware camera/mic acquisition & WebRTC signaling stay disabled until admission |
+| 🎙️ | **Speaking Detection** | Live emerald ring highlights active speakers; `Mute All` and per-device selectors work live | `5s` camera permission timeout prevents indefinite loading spinners on blocked hardware |
+| 🖥️ | **Remote Share View** | Remote viewers automatically switch from gallery grid into a dedicated presentation stage | Height-locked flex layout (`min-h-0`) ensures bottom toolbar controls are never clipped |
+| 🖍️ | **Live Canvas Annotate** | Freehand pen, checkmark stamps (`✓`), laser spotlight, eraser, 6 colors, `Undo`/`Redo`, and `.png` snapshot | Canvas stroke history survives toolbar collapse and window resizes via `ResizeObserver` |
 
 ---
 
-## 1. Product Overview & Walkthrough
+<a id="product-walkthrough"></a>
+## 🖥️ 2. Product Walkthrough (Verified Views)
 
-### 1.1 Workplace Home Dashboard (`/`)
+### 2.1 🏠 Workplace Home Dashboard (`/`)
 
 ![Zoom Workplace Home Dashboard](docs/screenshots/home-dashboard.png)
 
-The Home Hub (`frontend/src/app/page.tsx`) anchors the workspace inside `DashboardShell`:
-- **Live Time & Date (`ClockCard.tsx`)**: Client-hydrated local time and date display (`Today` schedule alignment without SSR hydration mismatches).
-- **Quick-Action Squircles (`MeetingActions.tsx`)**:
-  - **New Meeting (`#ff742e`)**: Instantly creates a `live` meeting via `POST /api/meetings/instant` (auto-generating a unique 10-digit Zoom-style Meeting ID) and routes directly into `/meeting/[code]`. Its dropdown menu offers *Start with video*, *Start screen share* (`?share=1`), *Use Personal Meeting ID* (`923 846 2779`), and 1-click PMI copy.
-  - **Join (`#0e71eb`)**: Opens Zoom's centered Join Meeting modal.
-  - **Schedule (`#0e71eb`)**: Displays live day-of-month badge and opens the quick Schedule Meeting dialog right in context.
-- **Shortcut Cards & Agenda (`MeetingList.tsx`)**: Direct entry points for **Personal Room** (`9238462779`), **Calendar**, and **My Notes**, followed by a dismissible calendar connection banner and live **Upcoming** / **Recent** tabs synced via `zoom:meetings-updated` custom events.
+The Home Hub (`frontend/src/app/page.tsx`) opens inside `DashboardShell` and serves as the mission control for every session:
+- **🕒 Live Clock & Date Header (`ClockCard.tsx`)**: Client-hydrated local clock and calendar card aligned to today's schedule without SSR hydration mismatches.
+- **⚡ Quick-Action Tiles (`MeetingActions.tsx`)**:
+  - **New Meeting (`#ff742e`)**: Instantly launches a live session with an auto-generated 10-digit Meeting ID, or opens options to *Start with video*, *Start screen share*, or launch the seeded *Personal Meeting ID (`923 846 2779`)*.
+  - **Join (`#0e71eb`)**: Opens the centered Join Meeting modal.
+  - **Schedule (`#0e71eb`)**: Displays the live day-of-month badge and launches the Schedule dialog in place.
+- **📌 Shortcuts & Live Agenda (`MeetingList.tsx`)**: Direct entry into **Personal Room**, **Calendar**, and **My Notes**, paired with live **Upcoming** and **Recent** meeting feeds synced immediately when meetings start, schedule, or end.
 
 ---
 
-### 1.2 Join Meeting Dialog
+### 2.2 🔗 Join Meeting Dialog
 
 ![Zoom Join Meeting Modal](docs/screenshots/join-modal.png)
 
-`JoinMeetingModal` (`frontend/src/components/JoinMeetingModal.tsx`) streamlines entry into any active or scheduled room:
-- Accepts either a formatted/unformatted 10–11 digit Meeting ID (`923 846 2779` or `9238462779`) or a full `/meeting/[code]` invite URL via `parseMeetingCode()`.
-- Includes an integrated recent/upcoming meetings dropdown (`⌄`) alongside the seeded Personal Meeting Room.
-- Collapsible **Join options** let guests customize their display name, join muted (`?mute=1`), or start with video off (`?videoOff=1`).
+`JoinMeetingModal` provides one consistent path into any room:
+- Accepts formatted/unformatted 10–11 digit Meeting IDs (`923 846 2779` or `9238462779`) or full invite URLs.
+- Includes an integrated **recent & upcoming meetings selector (`⌄`)** right inside the Meeting ID field alongside the seeded Personal Meeting Room.
+- Collapsible **Join options** let users edit their display name, connect with audio muted, or turn off video before entering.
 
 ---
 
-### 1.3 Weekly Calendar & Complete Two-Column Scheduler (`/calendar`, `/schedule`)
+### 2.3 🗓️ Weekly Calendar & Two-Column Scheduler (`/calendar`, `/schedule`)
 
 | Compact Schedule Dialog Over Calendar | Complete Two-Column Options (`More Options`) |
 | :---: | :---: |
 | ![Compact Schedule Modal Over Calendar](docs/screenshots/schedule-compact.png) | ![Complete Two-Column Zoom Scheduler](docs/screenshots/schedule-advanced.png) |
 
-- **Interactive Calendar Grid (`frontend/src/app/calendar/page.tsx`)**: Features a left mini-month navigator, **Work week (5-day)** / **Full week (7-day)** switcher, status filter (`All events`, `Upcoming`, `Past`), and clickable hourly slots that open the scheduler pre-filled with the exact clicked date and hour.
-- **Progressive Disclosure Scheduler (`ScheduleMeetingModal.tsx`)**:
-  - **Quick Mode**: Single-row start/end date & 15-minute time pickers (auto-keeping end time +30 minutes ahead), local timezone detection, `Repeat` selector, and `Invitees` field.
-  - **Complete Mode (`More Options` & `/schedule`)**: Expands cleanly to Zoom's two-column specification with **Meeting ID** (`Generate Automatically` vs `PMI 923 846 2779`), **Attachments** multi-file picker, **Meeting Security** (auto-generated 6-char Passcode & Waiting Room toggle), **Encryption** (`Enhanced` vs `End-to-end`), **Zoom AI**, **Workflows**, **My Notes**, **Meeting chat**, **Video** switches (`Host` / `Participant`), **Audio**, **Calendar**, and the collapsible **Advanced** policy group.
-  - Submitting persists via `POST /api/meetings/schedule` and outputs a confirmation card with Meeting ID, Passcode, Invite Link (`Copy`), and **Start Now** button.
+- **Interactive Weekly Grid (`/calendar`)**: Left mini-month navigator, **Work week (5-day)** vs **Full week (7-day)** switcher, status filters (`All events`, `Upcoming`, `Past`), and clickable hourly cells that open the scheduler pre-filled to the exact clicked date and hour.
+- **Progressive Disclosure Form (`ScheduleMeetingModal.tsx`)**:
+  - **Quick Mode**: Date pickers, 15-minute time dropdowns, local timezone detection, `Repeat` cadence, and `Invitees`.
+  - **Complete Two-Column Mode (`More Options` / `/schedule`)**: Expands into Zoom's full options grid — **Meeting ID** (`Generate Automatically` vs `PMI`), **Attachments**, **Meeting Security** (auto-generated 6-char Passcode & Waiting Room toggle), **Encryption** (`Enhanced` vs `End-to-end`), **Zoom AI**, **Workflows**, **My Notes**, **Meeting chat**, **Host/Participant Video toggles**, **Audio**, **Calendar**, and **Advanced** policy checkboxes — finishing with an invite confirmation card (**Copy Link** + **Start Now**).
 
 ---
 
-### 1.4 Live Multi-Participant Meeting Room & Host Controls (`/meeting/[code]`)
+### 2.4 🎙️ Live Multi-Participant Meeting Room & Host Controls (`/meeting/[code]`)
 
 | Two-Participant Gallery & Docked Participants Panel | Participants `More` Controls & Zoom Chrome |
 | :---: | :---: |
 | ![Host Two-Participant Gallery View](docs/screenshots/meeting-host-gallery.png) | ![Participants More Menu & Stage](docs/screenshots/meeting-participants-menu.png) |
 
-Built in `frontend/src/app/meeting/[code]/page.tsx`, the meeting room provides deterministic host/guest lifecycle management:
-- **Pre-Join & Real-Time Waiting Room**: Direct invite visitors confirm their display name; non-host guests enter `status="waiting"` until the host clicks **Admit** (`PATCH /api/meetings/{code}/participants/{id}/admit`), triggering an immediate `participant-admitted` WebSocket wakeup without polling delay.
-- **Top Bar & `View` Switcher**: Minimal `#0c0d0f` header displaying `(i)` Meeting Info popover, live `HH:MM` / `MM:SS` timer, encryption shield, **My Notes** drawer trigger, and **View** dropdown (**Speaker View**, **Gallery View**, **Hide Self View**, **Hide Non-video Participants**, **Fullscreen**).
-- **Audio/Video Controls & Speaking Ring**: Camera (`getUserMedia`) with 5s permission timeout fallback (`useMeetingMedia.ts`), device switcher (`MeetingDeviceSelect.tsx`), `AudioContext` microphone energy analysis highlighting active speakers in emerald green, and Zoom's red-slash muted/off bottom icons.
-- **Full-Height Docked Drawer (`Participants`, `Chat`, `Host tools`, `My Notes`)**:
-  - **Host Moderation**: Waiting Room queue (`Admit` / `Remove`), per-guest `Remove` (`DELETE`), `Mute All` (`PATCH`), `Invite` clipboard copy, upward **More** menu (*Ask all to unmute*, *Mute all upon entry*, *Host tools*), and **Host tools** security toggles (`Waiting Room`, `Lock meeting`, `Unmute self`, `Start video`, `Chat`, `Rename self`).
-  - **Bottom Toolbar**: Compact Zoom bar featuring `Audio`/`Unmute`, `Video`/`Stop Video`, `Participants` (with live count badge), `Chat`, `React` emoji animations (configurable skin tone & placement), `Share`, `Record` (`.webm` upload via `MediaRecorder`), `Host tools`, `More` (`Captions` via Web Speech API, `Whiteboards`, `Settings`), and stacked red octagon **End** / **Leave** menu (*End Meeting for All* vs *Leave Meeting*).
+- **🚪 Pre-Join & Instant Waiting Room**: Non-host visitors enter `status="waiting"` while the host sees an immediate badge and one-click **Admit** / **Remove** controls inside the docked **Participants** panel — transitioning admitted guests onto the live stage without polling delays.
+- **🧭 Top Bar & View Switcher**: Dark `#0c0d0f` bar displaying `(i)` Meeting Info card, live session timer, encryption shield, **My Notes** trigger, and **View** dropdown (**Speaker View**, **Gallery View**, **Hide Self View**, **Hide Non-video Participants**, **Fullscreen**).
+- **🎛️ Docked Right Panels & Compact Bottom Toolbar**: Host moderation (**Admit**, **Remove**, **Mute All**, **Invite**, upward **More** menu, **Host tools** security locks), **Chat**, animated **Reactions** (with skin-tone & placement settings), **Record** (`.webm`), **More** (**Captions** via Web Speech API, **Whiteboards**, **Settings**), and stacked red **End / Leave** confirmation actions.
 
 ---
 
-### 1.5 Screen Sharing, Dedicated Remote Viewer Stage & Live Annotate
+### 2.5 🖍️ Screen Sharing, Dedicated Remote Viewer Stage & Live Annotate
 
 ![In-Zoom Screen Share & Annotation Toolbar](docs/screenshots/meeting-screen-share-annotate.png)
 
-- **Dual Share Modes (`Share ^` Popover)**:
-  - **Share Screen / Window / Tab**: Captures browser display/window/tab (`navigator.mediaDevices.getDisplayMedia`) with toggleable system audio, injects the screen track into active WebRTC peer connections, and broadcasts `sharingScreen: true`.
-  - **Share Whiteboard (with Annotate)**: Opens an interactive dark canvas directly inside the meeting stage (`ScreenShareStage.tsx`) with pre-opened annotation controls.
-- **Dedicated Remote Presentation View**: When a remote participant shares their screen (`activeRemoteShare`), all admitted viewers automatically transition from a 50/50 split into a full-stage viewer layout (`"You are viewing <Name>'s screen"`) with a compact bottom-right PiP participant strip and zero bottom-toolbar clipping (`min-h-0` height containment).
-- **Interactive Annotator (`ScreenShareStage.tsx`)**:
-  - Synchronous ref-backed `<canvas>` (`isDrawingRef`, `lastPointRef`, `ResizeObserver`, `willReadFrequently: true`) preserves strokes even when collapsing the toolbar.
-  - Tools: **Mouse Pointer**, **Draw Pen**, **Checkmark Stamp (`✓`)**, **Laser Spotlight**, **Eraser**, **6-Color Swatch Palette**, **Undo / Redo** (30-state stack), **Trash Clear**, **More (`•••`)** (**Thin / Medium / Thick** stroke + **Save Screenshot (`.png`)** compositing video + strokes), and **Red `Stop Share`** recovery restoring camera tracks and focusing the meeting tab cleanly.
+- **📤 Dual Share Modes (`Share ^`)**: Launch either OS/window/tab **Screen Share** (`getDisplayMedia` with optional system audio) or an in-stage **Share Whiteboard** canvas directly inside the room.
+- **👁️ Focused Remote Presentation View**: When any participant shares their screen, remote clients switch from an equal-split gallery into a full-width stage (`"You are viewing <Name>'s screen"`) with a compact corner PiP participant strip.
+- **✏️ Live Canvas Annotator (`ScreenShareStage.tsx`)**: Interactive overlay with **Mouse Pointer**, **Draw Pen**, **Checkmark Stamp (`✓`)**, **Laser Spotlight**, **Eraser**, **6-Color Palette**, **Undo / Redo** (30-state stack), **Clear**, **Thin/Medium/Thick** stroke widths, **Save Screenshot (`.png`)** compositing stream + strokes, and clean **Stop Share** camera recovery.
 
 ---
 
-### 1.6 Team Chat Notes & Contacts (`/chat`, `/contacts`)
+### 2.6 💬 Team Chat Notes & Contacts (`/chat`, `/contacts`)
 
-Supporting sidebar workspaces backed by `useLocalCollection.ts` (`localStorage` sync across channels & directory entries) allow users to organize starred meeting threads, manage contacts, and escalate any thread or contact directly into a live meeting.
-
----
-
-## 2. Quick Start & Local Verification
-
-### Prerequisites
-- **Node.js 20+** and `npm`
-- **Python 3.12+** (with virtual environment at `backend/.venv`)
-
-### 1. Start the FastAPI Backend (`http://localhost:8000`)
-
-```powershell
-cd backend
-.\.venv\Scripts\uvicorn app.main:app --reload --port 8000
-```
-
-- On startup (`lifespan` in `backend/app/main.py`), SQLAlchemy creates `backend/zoom_clone.db` (`Base.metadata.create_all`) and runs `seed_database()` (`backend/app/seed.py`) if empty:
-  - Default user: **Alex Johnson** (`alex.johnson@zoomclone.local`)
-  - **4** upcoming scheduled meetings, **5** historical ended meetings with participant history, and **1** live Personal Meeting Room (`9238462779`).
-- Interactive Swagger / OpenAPI docs: `http://localhost:8000/docs`
-- Health endpoint: `GET http://localhost:8000/api/health`
-
-### 2. Start the Next.js Frontend (`http://localhost:3000`)
-
-```powershell
-cd frontend
-npm run dev
-```
-
-*(Optionally set `NEXT_PUBLIC_API_URL` if hosting the backend on another origin; defaults cleanly to `http://localhost:8000`.)*
-
-### 3. Build, Lint & Syntax Verification
-
-```powershell
-# Frontend ESLint, TypeScript check & production Turbopack build
-cd frontend
-npm run lint
-npx tsc --noEmit
-npm run build
-
-# Backend syntax verification
-cd ..\backend
-.\.venv\Scripts\python -m py_compile app\main.py app\models.py app\schemas.py app\crud.py app\routers\meetings.py app\routers\ws.py
-```
+Persistent workspace views allow users to organize starred chat channels, browse workspace contacts, and escalate any thread or contact directly into a live backend meeting.
 
 ---
 
-## 3. Engineering Architecture — High-Level Design (HLD)
+<a id="technical-shift"></a>
+## 🔀 3. From Product to Engineering — The Technical Shift
 
-### 3.1 System Topology
+Every user-facing promise above imposes concrete distributed systems, browser media, and database state guarantees. Rather than bolting features ad-hoc onto components, the architecture enforces strict boundaries between **declarative React UI**, **real-time WebRTC/Audio hooks**, **room-scoped WebSocket fan-out**, and **REST-backed SQLite persistence**.
+
+### 🔗 Product Promise -> Engineering Mechanism Bridge
+
+| Product Experience (Sections 1–2) | Technical Challenge | Engineering Mechanism Implemented |
+| :--- | :--- | :--- |
+| 🟠 **1-Click Instant Rooms** | Concurrent room creation must avoid ID collisions and load host state before WebSocket connect | `crud.create_instant_meeting()` retries 10-digit code generation up to `20` times inside SQLAlchemy transaction and seeds host `Participant` row upfront |
+| 🛡️ **Zero-Polling Waiting Room** | Guests must enter live rooms the instant Host clicks **Admit** without leaking camera frames beforehand | Dual guard: DB initializes `status="waiting"` (`crud.py`); WS `RoomManager` pushes `participant-admitted` immediately; client gates `mediaReady = !isWaitingGuestValue` (`page.tsx`) |
+| 🤝 **Glare-Free P2P Calls** | Simultaneous browser tab joins cause colliding SDP offers (`InvalidStateError`) | Deterministic UUID tie-breaker (`myId > remoteId`) in `useWebRTC.ts` guarantees strictly one offerer per peer pair |
+| 🔄 **In-Call Camera <-> Screen Switch** | Swapping tracks mid-call triggers `InvalidAccessError: order of m-lines doesn't match` | Offerer pins fixed `(audio, video)` transceivers once; answerer runs `setRemoteDescription()` **before** `attachLocalTracksToTransceivers()`; screen swap uses in-place `sender.replaceTrack()` + `sharingScreen` broadcast |
+| 🖍️ **Smooth Annotation Overlay** | React state re-renders drop fast mouse/pointer strokes on high-DPI displays | Synchronous ref-backed stroke state (`isDrawingRef`, `lastPointRef`) + `ResizeObserver` pixel buffer preservation (`willReadFrequently: true`) inside `ScreenShareStage.tsx` |
+| ⏺️ **Durable Recordings** | Browser `MediaRecorder` blobs disappear on tab close | On recording stop, client posts `FormData` `.webm` to `/api/meetings/{code}/recordings`; FastAPI persists bytes to disk and mounts `/recordings/*` via `StaticFiles` |
+
+### 🧱 Architectural Layer Breakdown
+
+| Layer | Modules & Files | Core Responsibility |
+| :--- | :--- | :--- |
+| **Workplace Shell** | `frontend/src/components/DashboardShell.tsx` | Persistent sticky header with `Ctrl+K` meeting jump, `80px` left icon rail, pinned `Settings` dialog, responsive mobile navigation |
+| **Scheduling & Calendar** | `ScheduleMeetingModal.tsx`, `/calendar`, `/schedule` | Quick popup expanding to full two-column Zoom options, 5/7-day calendar grid with hourly slot pre-fill, `zoom:meetings-updated` event bus |
+| **Real-Time Media** | `useWebRTC.ts`, `useMeetingMedia.ts`, `useMeetingDevices.ts` | Glare-free `myId > remoteId` offer arbitration, m-line order lock, `5s` `getUserMedia` timeout guard, `AudioContext` speaking detection |
+| **Screen Share & Edit** | `ScreenShareStage.tsx`, `WhiteboardModal.tsx` | Full-stage viewer layout, `getDisplayMedia` + system audio, synchronous pointer `<canvas>` annotator + `.png` frame compositor |
+| **Signaling & Rooms** | `backend/app/routers/ws.py` (`RoomManager`) | Room-scoped WebSocket relay, 50-message chat history replay on connect, WebRTC SDP/ICE relay, disconnect cleanup for guest records |
+| **REST & Persistence** | `backend/app/routers/meetings.py`, `crud.py`, `models.py` | Clean 3-layer Router -> CRUD -> ORM boundary, SQLite UTC datetime enforcement, cascading deletes, static `.webm` recording storage |
+
+---
+
+<a id="hld"></a>
+## 🏗️ 4. Engineering Architecture — High-Level Design (HLD)
+
+### 4.1 🌐 System Topology
 
 ```mermaid
 flowchart TB
@@ -247,7 +249,7 @@ flowchart TB
     WS -.->|"SDP Offers, Answers, ICE & Media State"| PeerBrowser
 ```
 
-### 3.2 End-to-End Guest Join, Waiting Room & WebRTC Handshake
+### 4.2 🤝 End-to-End Guest Join, Waiting Room & WebRTC Handshake
 
 ```mermaid
 sequenceDiagram
@@ -283,7 +285,7 @@ sequenceDiagram
     RTC-->>Guest: Deliver Remote Host RTP Streams
 ```
 
-### 3.3 Screen Share State Sync & Stop-Share Recovery Flow
+### 4.3 📤 Screen Share State Sync & Stop-Share Recovery Flow
 
 ```mermaid
 sequenceDiagram
@@ -307,7 +309,7 @@ sequenceDiagram
     WS-->>Viewer: Revert Presentation View -> Gallery / Speaker Grid
 ```
 
-### 3.4 Repository Structure
+### 4.4 📂 Repository Structure
 
 ```text
 ZOOM/
@@ -362,9 +364,10 @@ ZOOM/
 
 ---
 
-## 4. Engineering Architecture — Low-Level Design (LLD)
+<a id="lld"></a>
+## 🔬 5. Engineering Architecture — Low-Level Design (LLD)
 
-### 4.1 Entity-Relationship & Database Schema (`backend/app/models.py`)
+### 5.1 🗄️ Entity-Relationship & Database Schema (`backend/app/models.py`)
 
 ```mermaid
 erDiagram
@@ -418,7 +421,7 @@ erDiagram
     }
 ```
 
-### 4.2 Meeting & Participant State Machines
+### 5.2 🔄 Meeting & Participant State Machines
 
 ```mermaid
 stateDiagram-v2
@@ -429,12 +432,12 @@ stateDiagram-v2
     ended --> [*]
 ```
 
-- **Participant Admission Guard**: Non-host joins in `crud.join_meeting()` default to `status="waiting"`, while matching the host identity (`display_name` case-insensitive match on seeded host `"Alex Johnson"`) yields `role="host", status="admitted"`.
-- **Media Acquisition Gating**: On the client (`frontend/src/app/meeting/[code]/page.tsx`), `mediaReady` stays `false` while `isWaitingGuestValue` is `true`, ensuring guests waiting in the lobby do not acquire hardware cameras/microphones or establish WebRTC peer connections until admitted.
+- **🛡️ Participant Admission Guard**: Non-host joins in `crud.join_meeting()` default to `status="waiting"`, while matching the host identity (`display_name` case-insensitive match on seeded host `"Alex Johnson"`) yields `role="host", status="admitted"`.
+- **📷 Media Acquisition Gating**: On the client (`frontend/src/app/meeting/[code]/page.tsx`), `mediaReady` stays `false` while `isWaitingGuestValue` is `true`, ensuring guests waiting in the lobby do not acquire hardware cameras/microphones or establish WebRTC peer connections until admitted.
 
-### 4.3 REST & WebSocket Contract (`backend/app/routers/`)
+### 5.3 🔌 REST & WebSocket Contract (`backend/app/routers/`)
 
-#### HTTP Endpoints
+#### 🌐 HTTP Endpoints
 
 | Method | Path | Status | Behavior & Error Handling |
 | :--- | :--- | :---: | :--- |
@@ -444,7 +447,7 @@ stateDiagram-v2
 | `GET` | `/api/meetings/upcoming` | `200` | Returns future `scheduled` meetings ordered by `scheduled_at ASC` with eager `host` & `participants` |
 | `GET` | `/api/meetings/recent` | `200` | Returns `ended` meetings ordered by `ended_at DESC, created_at DESC` |
 | `GET` | `/api/meetings/{code}` | `200`/`404` | Normalizes `-` and whitespace before lookup (`404` if unknown) |
-| `POST` | `/api/meetings/{code}/join` | `201`/`400` | Rejects `ended` meetings (`400`), transitions `scheduled` → `live`, creates `Participant` row |
+| `POST` | `/api/meetings/{code}/join` | `201`/`400` | Rejects `ended` meetings (`400`), transitions `scheduled` -> `live`, creates `Participant` row |
 | `GET` | `/api/meetings/{code}/participants` | `200` | Lists participants for the given meeting code |
 | `PATCH` | `/api/meetings/{code}/mute-all` | `200` | Sets `is_muted=True` for all non-host participants |
 | `PATCH` | `/api/meetings/{code}/participants/{participant_id}/admit` | `200` | Transitions `status="admitted"` for waiting participant (`404` if missing) |
@@ -453,44 +456,90 @@ stateDiagram-v2
 | `POST` | `/api/meetings/{code}/recordings` | `201` | Writes uploaded `.webm` blob to `backend/recordings/` and stores `Recording` metadata |
 | `GET` | `/api/meetings/{code}/recordings` | `200` | Lists stored recordings newest-first (`file_url` served via `/recordings/*`) |
 
-*(Note: Static routes `/upcoming` and `/recent` are registered ahead of dynamic `/{code}` in `meetings.py` to prevent path-parameter shadowing.)*
+*(Static routes `/upcoming` and `/recent` are registered ahead of dynamic `/{code}` in `meetings.py` to prevent path-parameter shadowing.)*
 
-#### WebSocket Protocol (`WS /ws/meetings/{code}?participant_id=...`)
+#### ⚡ WebSocket Protocol (`WS /ws/meetings/{code}?participant_id=...`)
 
 | Message `type` | Direction | Payload Highlights | Purpose |
 | :--- | :---: | :--- | :--- |
-| `register-participant` | C → S | `participantId` | Binds socket to DB guest `id` for automatic cleanup on disconnect |
-| `chat` | C → S → Room | `sender`, `text` | Recorded in `RoomManager.chat_history` (last 50 messages replayed on connect) & broadcast |
-| `participant-joined` / `-admitted` / `-removed` | C → S → Room | `participantId` | Triggers instant client `getParticipants()` sync without waiting for 15s fallback poll |
-| `mute-all` / `meeting-ended` | C → S → Room | — | Enforces room-wide mute refresh or kicks all clients cleanly back to `/` |
-| `webrtc-hello` / `webrtc-hello-reply` | Peer ↔ Room | `from`, `to?`, `name`, `videoOn`, `micOn`, `sharingScreen` | Peer discovery + initial media capabilities exchange |
-| `webrtc-offer` / `webrtc-answer` | Peer → Target | `from`, `to`, `sdp`, media flags | Target-filtered SDP negotiation via `RoomManager` |
-| `webrtc-ice` | Peer → Target | `from`, `to`, `candidate` | Trickle ICE candidate relay |
-| `webrtc-media-state` | Peer → Room | `from`, `name`, `videoOn`, `micOn`, `sharingScreen` | Instant UI sync for mute/video/screen-share layout switches |
-| `webrtc-bye` | Peer → Room | `from` | Triggers peer connection teardown on clean exit |
+| `register-participant` | C -> S | `participantId` | Binds socket to DB guest `id` for automatic cleanup on disconnect |
+| `chat` | C -> S -> Room | `sender`, `text` | Recorded in `RoomManager.chat_history` (last 50 messages replayed on connect) & broadcast |
+| `participant-joined` / `-admitted` / `-removed` | C -> S -> Room | `participantId` | Triggers instant client `getParticipants()` sync without waiting for 15s fallback poll |
+| `mute-all` / `meeting-ended` | C -> S -> Room | — | Enforces room-wide mute refresh or kicks all clients cleanly back to `/` |
+| `webrtc-hello` / `webrtc-hello-reply` | Peer <-> Room | `from`, `to?`, `name`, `videoOn`, `micOn`, `sharingScreen` | Peer discovery + initial media capabilities exchange |
+| `webrtc-offer` / `webrtc-answer` | Peer -> Target | `from`, `to`, `sdp`, media flags | Target-filtered SDP negotiation via `RoomManager` |
+| `webrtc-ice` | Peer -> Target | `from`, `to`, `candidate` | Trickle ICE candidate relay |
+| `webrtc-media-state` | Peer -> Room | `from`, `name`, `videoOn`, `micOn`, `sharingScreen` | Instant UI sync for mute/video/screen-share layout switches |
+| `webrtc-bye` | Peer -> Room | `from` | Triggers peer connection teardown on clean exit |
 
-### 4.4 Core WebRTC Signaling Invariants (`frontend/src/lib/useWebRTC.ts`)
+### 5.4 🛡️ Core WebRTC Signaling Invariants (`frontend/src/lib/useWebRTC.ts`)
 
-1. **Deterministic Glare Avoidance (`myId > msg.from`)**: Both sides exchange `webrtc-hello` / `webrtc-hello-reply` with UUID `peerId`s, and strictly only the lexicographically greater peer creates the SDP offer—preventing dual-offer glare and `"Failed to set local answer sdp: Called in wrong state: stable"`.
+1. **Deterministic Glare Avoidance (`myId > msg.from`)**: Both sides exchange `webrtc-hello` / `webrtc-hello-reply` with UUID `peerId`s, and strictly only the lexicographically greater peer creates the SDP offer — preventing dual-offer glare and `"Failed to set local answer sdp: Called in wrong state: stable"`.
 2. **Transceiver & M-Line Order Stability**: The offerer always initializes fixed `(audio, video)` `sendrecv` transceivers once. The answerer applies `setRemoteDescription(offer)` **before** calling `attachLocalTracksToTransceivers()` (`replaceTrack()`), eliminating `InvalidAccessError: order of m-lines in subsequent offer doesn't match`.
 3. **ICE Candidate Buffering**: Early `webrtc-ice` candidates arriving before `remoteDescription` is applied are buffered in `pendingIceRef` (bounded at 64 per peer) and drained immediately inside `applyRemoteDescription()`.
 4. **Zero-Renegotiation Screen Switching**: Swapping `localVideoStream` between `camera.stream` and `screenStream` updates transceivers in-place via `sender.replaceTrack()` and broadcasts `sharingScreen` over `webrtc-media-state`.
 
 ---
 
-## 5. Key Engineering Trade-Offs & Production Scaling Roadmap
+<a id="trade-offs"></a>
+## ⚖️ 6. Architectural Trade-Offs & Production Scaling Roadmap
 
 | Component | Current Choice (Local & Single-Node) | Known Limitation | Production Migration Path |
 | :--- | :--- | :--- | :--- |
-| **Media Topology** | Client-side WebRTC Peer-to-Peer Mesh (`useWebRTC.ts`) | Upstream bandwidth scales `O(N-1)` per peer (~2–6 users optimal) | Swap P2P `RTCPeerConnection` transport for a Selective Forwarding Unit (e.g., **LiveKit** or **mediasoup**) and mint room tokens in FastAPI |
-| **WebSocket Fan-Out** | In-memory `RoomManager` (`dict[str, set[WebSocket]]`) | Bound to single Uvicorn worker memory | Replace in-memory `rooms`/`chat_history` with **Redis Pub/Sub** across horizontally scaled ASGI pods |
-| **Database & Migrations** | SQLite + `Base.metadata.create_all` + `PRAGMA foreign_keys=ON` | Single-writer file lock under heavy concurrent writes | Switch SQLAlchemy URL to **PostgreSQL** (`asyncpg`/`psycopg`) with versioned **Alembic** migrations |
-| **Recording Pipeline** | Browser `MediaRecorder` → `POST .../recordings` → local `recordings/` dir | Depends on host browser tab uptime; local disk isn't stateless | Upload chunks to **S3 / GCS** pre-signed URLs or run server-side headless **SFU Egress** workers |
-| **Identity & Authorization** | Seeded default host `"Alex Johnson"` + name-based host check | Evaluable out of the box, not suitable for untrusted multi-tenant auth | Enforce **OAuth2 / JWT** authentication, HTTP-only session cookies, and server-verified host ownership checks on moderation routes |
+| **📡 Media Topology** | Client-side WebRTC Peer-to-Peer Mesh (`useWebRTC.ts`) | Upstream bandwidth scales `O(N-1)` per peer (~2–6 users optimal) | Swap P2P `RTCPeerConnection` transport for a Selective Forwarding Unit (e.g., **LiveKit** or **mediasoup**) and mint room tokens in FastAPI |
+| **🔌 WebSocket Fan-Out** | In-memory `RoomManager` (`dict[str, set[WebSocket]]`) | Bound to single Uvicorn worker memory | Replace in-memory `rooms`/`chat_history` with **Redis Pub/Sub** across horizontally scaled ASGI pods |
+| **🗄️ Database & Migrations** | SQLite + `Base.metadata.create_all` + `PRAGMA foreign_keys=ON` | Single-writer file lock under heavy concurrent writes | Switch SQLAlchemy URL to **PostgreSQL** (`asyncpg`/`psycopg`) with versioned **Alembic** migrations |
+| **⏺️ Recording Pipeline** | Browser `MediaRecorder` -> `POST .../recordings` -> local `recordings/` dir | Depends on host browser tab uptime; local disk isn't stateless | Upload chunks to **S3 / GCS** pre-signed URLs or run server-side headless **SFU Egress** workers |
+| **🔐 Identity & Auth** | Seeded default host `"Alex Johnson"` + name-based host check | Evaluable out of the box, not suitable for untrusted multi-tenant auth | Enforce **OAuth2 / JWT** authentication, HTTP-only session cookies, and server-verified host ownership checks on moderation routes |
 
-### Scope Notes
+### 📌 Scope Notes
 - `MeetingOut.invite_link` in `backend/app/schemas.py` formats `http://localhost:3000/meeting/{meeting_code}` directly for local verification (`window.location.origin` is used when copying invite links on the frontend).
 - Interactive OS screen picking (`navigator.mediaDevices.getDisplayMedia`) and Web Speech API captions depend on desktop Chromium browser permissions and capabilities.
 - `/chat` and `/contacts` pages persist demo collections in browser `localStorage` via `useLocalCollection` while escalating directly into live backend meetings.
+
+---
+
+<a id="quick-start"></a>
+## 🚀 7. Quick Start & Local Verification
+
+### 📦 Prerequisites
+- **Node.js 20+** and `npm`
+- **Python 3.12+** (with virtual environment at `backend/.venv`)
+
+### 1. Start the FastAPI Backend (`http://localhost:8000`)
+
+```powershell
+cd backend
+.\.venv\Scripts\uvicorn app.main:app --reload --port 8000
+```
+
+- On startup (`lifespan` in `backend/app/main.py`), SQLAlchemy creates `backend/zoom_clone.db` (`Base.metadata.create_all`) and runs `seed_database()` (`backend/app/seed.py`) if empty:
+  - Default user: **Alex Johnson** (`alex.johnson@zoomclone.local`)
+  - **4** upcoming scheduled meetings, **5** historical ended meetings with participant history, and **1** live Personal Meeting Room (`9238462779`).
+- Interactive Swagger / OpenAPI docs: `http://localhost:8000/docs`
+- Health endpoint: `GET http://localhost:8000/api/health`
+
+### 2. Start the Next.js Frontend (`http://localhost:3000`)
+
+```powershell
+cd frontend
+npm run dev
+```
+
+*(Optionally set `NEXT_PUBLIC_API_URL` if hosting the backend on another origin; defaults cleanly to `http://localhost:8000`.)*
+
+### 3. Build, Lint & Syntax Verification
+
+```powershell
+# Frontend ESLint, TypeScript check & production Turbopack build
+cd frontend
+npm run lint
+npx tsc --noEmit
+npm run build
+
+# Backend syntax verification
+cd ..\backend
+.\.venv\Scripts\python -m py_compile app\main.py app\models.py app\schemas.py app\crud.py app\routers\meetings.py app\routers\ws.py
+```
 
 </keshavBhatnagar>
