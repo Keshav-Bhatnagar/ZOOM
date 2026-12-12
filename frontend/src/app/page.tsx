@@ -1,21 +1,15 @@
-﻿import { ClockCard } from "@/components/ClockCard";
+import { ClockCard } from "@/components/ClockCard";
 import { MeetingActions } from "@/components/MeetingActions";
 import { MeetingList } from "@/components/MeetingList";
 
 export default function DashboardPage() {
   return (
-    <div className="mx-auto w-full max-w-4xl space-y-6 font-sans">
-      <h1 className="sr-only">Home</h1>
+    <div className="mx-auto flex w-full max-w-[600px] flex-1 flex-col px-4 py-10 sm:px-6 sm:py-12">
+      <h1 className="sr-only">Zoom Workplace Home</h1>
 
-      <div className="rounded-3xl border border-indigo-100 bg-[#f0f2ff] px-3 pt-9 pb-7 sm:px-8 sm:pt-14 sm:pb-10">
-        <ClockCard />
-        <MeetingActions />
-      </div>
-
-      <div id="meetings" className="grid scroll-mt-24 items-start gap-4 lg:grid-cols-2">
-        <MeetingList kind="upcoming" />
-        <MeetingList kind="recent" />
-      </div>
+      <ClockCard />
+      <MeetingActions />
+      <MeetingList />
     </div>
   );
 }

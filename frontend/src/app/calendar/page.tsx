@@ -1,14 +1,33 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
-import { WorkspacePanel, workspaceButton, workspaceInput } from "@/components/WorkspacePanel";
+import { useEffect, useRef, useState } from "react";
+import { WorkspacePanel } from "@/components/WorkspacePanel";
 import { getRecentMeetings, getUpcomingMeetings } from "@/lib/api";
 import type { Meeting } from "@/types/meeting";
 
-const dayLabel = new Intl.DateTimeFormat(undefined, { weekday: "short", day: "numeric" });
-const weekLabel = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", year: "numeric" });
-const timeLabel = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
+const monthYearLabel = new Intl.DateTimeFormat(undefined, {
+  month: "long",
+  year: "numeric",
+});
+const weekdayShortLabel = new Intl.DateTimeFormat(undefined, {
+  weekday: "short",
+});
+const timeShortLabel = new Intl.DateTimeFormat(undefined, {
+  hour: "numeric",
+  minute: "2-digit",
+});
+
+const MINI_DAYS = ["S", "M", "T", "W", "T", "F", "S"];
+const HOURS = Array.from({ length: 24 }, (_, hour) => hour);
+const ROW_HEIGHT = 56;
+
+function formatHour(hour: number) {
+  if (hour === 0) return "12 AM";
+  if (hour < 12) return `${hour} AM`;
+  if (hour === 12) return "12 PM";
+  return `${hour - 12} PM`;
+}
 
 function addDays(date: Date, days: number) {
   return new Date(date.getFullYear(), date.getMonth(), date.getDate() + days);
@@ -18,36 +37,76 @@ function mondayOf(date: Date) {
   return addDays(date, -((date.getDay() + 6) % 7));
 }
 
-function dateInputValue(date: Date) {
-  const month = String(date.getMonth() + 1).padStart(2, "0");
-  const day = String(date.getDate()).padStart(2, "0");
-  return `${date.getFullYear()}-${month}-${day}`;
+function isSameDay(a: Date, b: Date) {
+  return (
+    a.getFullYear() === b.getFullYear() &&
+    a.getMonth() === b.getMonth() &&
+    a.getDate() === b.getDate()
+  );
+}
+
+function getMiniMonthCells(monthCursor: Date) {
+  const firstOfMonth = new Date(
+    monthCursor.getFullYear(),
+    monthCursor.getMonth(),
+    1
+  );
+  const startOffset = firstOfMonth.getDay();
+  const gridStart = addDays(firstOfMonth, -startOffset);
+  return Array.from({ length: 42 }, (_, idx) => addDays(gridStart, idx));
 }
 
 function meetingStart(meeting: Meeting) {
   const timestamp = meeting.started_at ?? meeting.scheduled_at ?? meeting.created_at;
-  return new Date(/(?:Z|[+-]\d{2}:?\d{2})$/i.test(timestamp) ? timestamp : `${timestamp}Z`);
+  return new Date(
+    /(?:Z|[+-]\d{2}:?\d{2})$/i.test(timestamp) ? timestamp : `${timestamp}Z`
+  );
 }
+
+type ViewMode = "workweek" | "week";
+type StatusFilter = "all" | "upcoming" | "ended";
 
 type CalendarState =
   | { status: "loading" | "error" }
   | { status: "ready"; meetings: Meeting[] };
 
 export default function CalendarPage() {
-  const [date, setDate] = useState<Date | null>(null);
+  const [selectedDate, setSelectedDate] = useState<Date | null>(null);
+  const [miniMonth, setMiniMonth] = useState<Date | null>(null);
+  const [viewMode, setViewMode] = useState<ViewMode>("workweek");
+  const [filter, setFilter] = useState<StatusFilter>("all");
+  const [showPersonalCal, setShowPersonalCal] = useState(true);
   const [state, setState] = useState<CalendarState>({ status: "loading" });
   const [attempt, setAttempt] = useState(0);
+  const scrollRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
-    const timer = window.setTimeout(() => setDate(new Date()), 0);
+    const timer = window.setTimeout(() => {
+      const now = new Date();
+      setSelectedDate(now);
+      setMiniMonth(new Date(now.getFullYear(), now.getMonth(), 1));
+    }, 0);
     return () => window.clearTimeout(timer);
   }, []);
 
   useEffect(() => {
+    if (scrollRef.current) {
+      const currentHour = new Date().getHours();
+      const targetHour = Math.max(0, currentHour - 2);
+      scrollRef.current.scrollTop = targetHour * ROW_HEIGHT;
+    }
+  }, [selectedDate !== null]);
+
+  useEffect(() => {
     const controller = new AbortController();
-    Promise.all([getUpcomingMeetings(controller.signal), getRecentMeetings(controller.signal)])
+    Promise.all([
+      getUpcomingMeetings(controller.signal),
+      getRecentMeetings(controller.signal),
+    ])
       .then(([upcoming, recent]) => {
-        if (!controller.signal.aborted) setState({ status: "ready", meetings: [...upcoming, ...recent] });
+        if (!controller.signal.aborted) {
+          setState({ status: "ready", meetings: [...upcoming, ...recent] });
+        }
       })
       .catch(() => {
         if (!controller.signal.aborted) setState({ status: "error" });
@@ -55,65 +114,417 @@ export default function CalendarPage() {
     return () => controller.abort();
   }, [attempt]);
 
-  const weekStart = date && mondayOf(date);
-  const days = weekStart ? Array.from({ length: 7 }, (_, index) => addDays(weekStart, index)) : [];
-  const meetings = state.status === "ready" ? state.meetings : [];
+  const today = new Date();
+  const activeDate = selectedDate ?? today;
+  const activeMiniMonth =
+    miniMonth ?? new Date(today.getFullYear(), today.getMonth(), 1);
+
+  const weekStart = mondayOf(activeDate);
+  const dayCount = viewMode === "workweek" ? 5 : 7;
+  const days = Array.from({ length: dayCount }, (_, idx) =>
+    addDays(weekStart, idx)
+  );
+  const miniCells = getMiniMonthCells(activeMiniMonth);
+
+  const visibleMeetings =
+    state.status === "ready" && showPersonalCal
+      ? state.meetings.filter((meeting) => {
+          if (filter === "upcoming") return meeting.status !== "ended";
+          if (filter === "ended") return meeting.status === "ended";
+          return true;
+        })
+      : [];
+
+  function jumpToDate(nextDate: Date) {
+    setSelectedDate(nextDate);
+    setMiniMonth(new Date(nextDate.getFullYear(), nextDate.getMonth(), 1));
+  }
+
+  function shiftMonth(monthDelta: number) {
+    setMiniMonth(
+      new Date(
+        activeMiniMonth.getFullYear(),
+        activeMiniMonth.getMonth() + monthDelta,
+        1
+      )
+    );
+  }
 
   return (
-    <WorkspacePanel title="Calendar" sidebar={
-      <div className="space-y-4">
-        <label className="block space-y-1 text-sm font-medium">
-          <span>Jump to date</span>
-          <input type="date" value={date ? dateInputValue(date) : ""} onChange={(event) => {
-            if (event.target.value) setDate(new Date(`${event.target.value}T12:00:00`));
-          }} className={workspaceInput} />
-        </label>
-        <Link href="/schedule" className={`${workspaceButton} inline-block`}>Schedule meeting</Link>
-      </div>
-    }>
-      <div className="mb-5 flex flex-wrap items-center gap-3">
-        <h2 className="mr-auto text-lg font-semibold">
-          {weekStart ? weekLabel.formatRange(weekStart, addDays(weekStart, 6)) : "Weekly calendar"}
-        </h2>
-        <div className="flex gap-1 rounded-lg border border-indigo-100 p-1 text-sm">
-          <button type="button" aria-label="Previous week" disabled={!date} onClick={() => date && setDate(addDays(date, -7))} className="rounded px-2 hover:bg-indigo-50">‹</button>
-          <button type="button" onClick={() => setDate(new Date())} className="rounded px-2 py-1 hover:bg-indigo-50">Today</button>
-          <button type="button" aria-label="Next week" disabled={!date} onClick={() => date && setDate(addDays(date, 7))} className="rounded px-2 hover:bg-indigo-50">›</button>
+    <WorkspacePanel
+      sidebarWidth="md:grid-cols-[15.5rem_minmax(0,1fr)]"
+      sidebar={
+        <div className="flex flex-1 flex-col gap-5">
+          {/* Top Row: Schedule Link + Blue Circular "+" Button (Screenshot 3) */}
+          <div className="flex items-center justify-between gap-2">
+            <Link
+              href="/schedule"
+              className="inline-flex items-center gap-2 text-xs font-semibold text-[#0B5CFF] hover:underline"
+            >
+              <svg
+                aria-hidden="true"
+                className="size-4"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.8"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              >
+                <rect x="4" y="5" width="16" height="15" rx="2" />
+                <path d="M8 3v4m8-4v4M4 10h16" />
+              </svg>
+              Schedule meeting
+            </Link>
+
+            <Link
+              href="/schedule"
+              aria-label="Schedule new meeting"
+              className="grid size-8 shrink-0 place-items-center rounded-full bg-[#0B5CFF] text-white transition-colors hover:bg-[#0047D1]"
+            >
+              <svg
+                aria-hidden="true"
+                className="size-4"
+                viewBox="0 0 20 20"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.2"
+              >
+                <path d="M10 4.5v11M4.5 10h11" strokeLinecap="round" />
+              </svg>
+            </Link>
+          </div>
+
+          {/* Interactive Mini Month Calendar (Screenshot 3) */}
+          <div>
+            <div className="mb-3 flex items-center justify-between gap-1 text-xs">
+              <div className="flex items-center gap-0.5">
+                <button
+                  type="button"
+                  aria-label="Previous year"
+                  onClick={() => shiftMonth(-12)}
+                  className="grid size-6 place-items-center rounded text-[#667080] hover:bg-[#F2F4F7] hover:text-[#131619]"
+                >
+                  «
+                </button>
+                <button
+                  type="button"
+                  aria-label="Previous month"
+                  onClick={() => shiftMonth(-1)}
+                  className="grid size-6 place-items-center rounded text-[#667080] hover:bg-[#F2F4F7] hover:text-[#131619]"
+                >
+                  ‹
+                </button>
+              </div>
+
+              <span className="font-semibold text-[#131619]">
+                {monthYearLabel.format(activeMiniMonth)}
+              </span>
+
+              <div className="flex items-center gap-0.5">
+                <button
+                  type="button"
+                  aria-label="Next month"
+                  onClick={() => shiftMonth(1)}
+                  className="grid size-6 place-items-center rounded text-[#667080] hover:bg-[#F2F4F7] hover:text-[#131619]"
+                >
+                  ›
+                </button>
+                <button
+                  type="button"
+                  aria-label="Next year"
+                  onClick={() => shiftMonth(12)}
+                  className="grid size-6 place-items-center rounded text-[#667080] hover:bg-[#F2F4F7] hover:text-[#131619]"
+                >
+                  »
+                </button>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-7 text-center text-[11px] font-medium text-[#667080]">
+              {MINI_DAYS.map((d, i) => (
+                <span key={i} className="py-1">
+                  {d}
+                </span>
+              ))}
+            </div>
+
+            <div className="mt-1 grid grid-cols-7 gap-y-0.5 text-center text-xs tabular-nums">
+              {miniCells.map((cell) => {
+                const inMonth = cell.getMonth() === activeMiniMonth.getMonth();
+                const isTodayCell = isSameDay(cell, today);
+                const isSelectedCell = isSameDay(cell, activeDate);
+                return (
+                  <button
+                    key={cell.toISOString()}
+                    type="button"
+                    onClick={() => jumpToDate(cell)}
+                    className={`mx-auto grid size-7 place-items-center rounded-full transition-colors ${
+                      isTodayCell
+                        ? "border border-[#0B5CFF] bg-[#EAF2FF] font-semibold text-[#0B5CFF]"
+                        : isSelectedCell
+                          ? "bg-[#0B5CFF] font-semibold text-white"
+                          : inMonth
+                            ? "text-[#131619] hover:bg-[#F2F4F7]"
+                            : "text-[#9AA3B2] hover:bg-[#F2F4F7]"
+                    }`}
+                  >
+                    {cell.getDate()}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Account Calendar Filter Toggle (Screenshot 3 bottom-left) */}
+          <div className="border-t border-[#F0F2F5] pt-4">
+            <label className="flex cursor-pointer items-center gap-2.5 text-xs font-medium text-[#131619]">
+              <input
+                type="checkbox"
+                checked={showPersonalCal}
+                onChange={(e) => setShowPersonalCal(e.target.checked)}
+                className="size-4 rounded-full border-[#0B5CFF] accent-[#0B5CFF]"
+              />
+              <span className="grid size-6 shrink-0 place-items-center rounded-full bg-[#0B5CFF] text-[10px] font-semibold text-white">
+                AJ
+              </span>
+              <span className="truncate">Alex Johnson</span>
+            </label>
+          </div>
+        </div>
+      }
+    >
+      {/* Main Calendar Top Bar (Screenshot 3) */}
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#EBEEF2] px-5 py-3">
+        <div className="flex items-center gap-2.5">
+          <button
+            type="button"
+            onClick={() => jumpToDate(new Date())}
+            className="inline-flex min-h-8 items-center gap-1.5 rounded-lg border border-[#D4DBE4] bg-white px-3 text-xs font-medium text-[#131619] transition-colors hover:bg-[#F5F6F8]"
+          >
+            <svg
+              aria-hidden="true"
+              className="size-3.5 text-[#525A66]"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.8"
+            >
+              <rect x="4" y="5" width="16" height="15" rx="2" />
+              <path d="M8 3v4m8-4v4M4 10h16" />
+            </svg>
+            Today
+          </button>
+
+          <div className="flex items-center gap-0.5">
+            <button
+              type="button"
+              aria-label="Previous week"
+              onClick={() => jumpToDate(addDays(activeDate, -7))}
+              className="grid size-8 place-items-center rounded-lg text-[#525A66] hover:bg-[#F2F4F7] hover:text-[#131619]"
+            >
+              ‹
+            </button>
+            <button
+              type="button"
+              aria-label="Next week"
+              onClick={() => jumpToDate(addDays(activeDate, 7))}
+              className="grid size-8 place-items-center rounded-lg text-[#525A66] hover:bg-[#F2F4F7] hover:text-[#131619]"
+            >
+              ›
+            </button>
+          </div>
+
+          <h1 className="text-base font-semibold tracking-tight text-[#131619]">
+            {monthYearLabel.format(weekStart)}
+          </h1>
+        </div>
+
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            aria-label="Refresh meetings"
+            onClick={() => {
+              setState({ status: "loading" });
+              setAttempt((prev) => prev + 1);
+            }}
+            className="grid size-8 place-items-center rounded-lg text-[#525A66] transition-colors hover:bg-[#F2F4F7] hover:text-[#131619]"
+          >
+            <svg
+              aria-hidden="true"
+              className="size-4"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.8"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <path d="M21 12a9 9 0 1 1-2.64-6.36M21 3v6h-6" />
+            </svg>
+          </button>
+
+          <select
+            aria-label="Filter calendar events"
+            value={filter}
+            onChange={(e) => setFilter(e.target.value as StatusFilter)}
+            className="min-h-8 rounded-lg border border-transparent bg-transparent px-2 text-xs font-medium text-[#374151] hover:bg-[#F2F4F7] focus:border-[#0B5CFF] focus:outline-none"
+          >
+            <option value="all">All events</option>
+            <option value="upcoming">Upcoming</option>
+            <option value="ended">Past</option>
+          </select>
+
+          <select
+            aria-label="Calendar view"
+            value={viewMode}
+            onChange={(e) => setViewMode(e.target.value as ViewMode)}
+            className="min-h-8 rounded-lg border border-transparent bg-transparent px-2 text-xs font-medium text-[#131619] hover:bg-[#F2F4F7] focus:border-[#0B5CFF] focus:outline-none"
+          >
+            <option value="workweek">Work week</option>
+            <option value="week">Full week</option>
+          </select>
         </div>
       </div>
-      {state.status === "loading" && <p role="status" className="mb-3 text-sm text-slate-600">Loading meetings…</p>}
+
       {state.status === "error" && (
-        <div className="mb-3 flex items-center gap-3 text-sm">
-          <p role="alert">Couldn’t load meetings.</p>
-          <button type="button" onClick={() => {
-            setState({ status: "loading" });
-            setAttempt((previous) => previous + 1);
-          }} className="font-semibold text-indigo-700 hover:underline">Try again</button>
+        <div className="flex items-center justify-between border-b border-[#EBEEF2] bg-[#FEF2F2] px-5 py-2.5 text-xs text-[#DC2626]">
+          <span role="alert">Couldn’t load meetings.</span>
+          <button
+            type="button"
+            onClick={() => {
+              setState({ status: "loading" });
+              setAttempt((prev) => prev + 1);
+            }}
+            className="font-semibold underline"
+          >
+            Try again
+          </button>
         </div>
       )}
-      <div className="grid overflow-hidden rounded-xl border border-indigo-100 sm:grid-cols-2 lg:grid-cols-7">
+
+      {/* Day Column Header Row */}
+      <div
+        className="grid border-b border-[#EBEEF2] bg-white"
+        style={{
+          gridTemplateColumns: `3.75rem repeat(${dayCount}, minmax(0, 1fr))`,
+        }}
+      >
+        <div className="border-r border-[#F0F2F5]" />
         {days.map((day) => {
-          const dayMeetings = meetings
-            .map((meeting) => ({ meeting, start: meetingStart(meeting) }))
-            .filter(({ start }) => start >= day && start < addDays(day, 1))
-            .sort((first, second) => first.start.getTime() - second.start.getTime());
-          const isToday = day.toDateString() === new Date().toDateString();
+          const isTodayCol = isSameDay(day, today);
           return (
-            <section key={dateInputValue(day)} className="min-h-24 min-w-0 border-b border-indigo-100 p-2 last:border-b-0 sm:border-r lg:min-h-64 lg:border-b-0 lg:last:border-r-0">
-              <h3 aria-current={isToday ? "date" : undefined} className="mb-2 rounded-md px-2 py-1 text-sm font-semibold aria-[current=date]:bg-indigo-100">{dayLabel.format(day)}</h3>
-              {dayMeetings.length ? (
-                <ul className="space-y-2">
-                  {dayMeetings.map(({ meeting, start }) => (
-                    <li key={meeting.id} className="rounded-md bg-indigo-50 p-2 text-xs wrap-anywhere">
-                      <time dateTime={start.toISOString()} className="block text-indigo-800">{timeLabel.format(start)}</time>
-                      {meeting.status === "ended" ? meeting.title : <Link className="font-semibold hover:underline" href={`/meeting/${meeting.meeting_code}`}>{meeting.title}</Link>}
-                    </li>
-                  ))}
-                </ul>
-              ) : state.status === "ready" && <p className="px-2 text-xs text-slate-500">No meetings</p>}
-            </section>
+            <div
+              key={day.toISOString()}
+              className="flex items-center justify-center gap-1.5 border-r border-[#F0F2F5] py-2.5 text-xs last:border-r-0"
+            >
+              <span
+                className={
+                  isTodayCol ? "font-semibold text-[#0B5CFF]" : "text-[#667080]"
+                }
+              >
+                {weekdayShortLabel.format(day)}
+              </span>
+              <span
+                className={`tabular-nums font-semibold ${
+                  isTodayCol
+                    ? "grid size-6 place-items-center rounded-full bg-[#0B5CFF] text-white"
+                    : "text-[#131619]"
+                }`}
+              >
+                {day.getDate()}
+              </span>
+            </div>
           );
         })}
+      </div>
+
+      {/* Scrollable Hourly Time Grid (Screenshot 3) */}
+      <div
+        ref={scrollRef}
+        className="relative flex-1 overflow-y-auto"
+        style={{ maxHeight: "calc(100dvh - 12.5rem)" }}
+      >
+        <div
+          className="relative grid"
+          style={{
+            gridTemplateColumns: `3.75rem repeat(${dayCount}, minmax(0, 1fr))`,
+            height: `${HOURS.length * ROW_HEIGHT}px`,
+          }}
+        >
+          {/* Hour Labels Column */}
+          <div className="relative border-r border-[#F0F2F5] bg-white">
+            {HOURS.map((hour) => (
+              <div
+                key={hour}
+                style={{ height: `${ROW_HEIGHT}px` }}
+                className="relative pr-2 text-right"
+              >
+                <span className="relative -top-2 text-[10px] font-medium tabular-nums text-[#7B8694]">
+                  {hour > 0 ? formatHour(hour) : ""}
+                </span>
+              </div>
+            ))}
+          </div>
+
+          {/* Day Columns with Positioned Meeting Blocks */}
+          {days.map((day) => {
+            const dayEvents = visibleMeetings
+              .map((meeting) => ({ meeting, start: meetingStart(meeting) }))
+              .filter(({ start }) => isSameDay(start, day));
+
+            return (
+              <div
+                key={day.toISOString()}
+                className="relative border-r border-[#F0F2F5] last:border-r-0"
+              >
+                {HOURS.map((hour) => (
+                  <div
+                    key={hour}
+                    style={{ height: `${ROW_HEIGHT}px` }}
+                    className="border-b border-[#F3F5F8]"
+                  />
+                ))}
+
+                {dayEvents.map(({ meeting, start }) => {
+                  const startMinutes = start.getHours() * 60 + start.getMinutes();
+                  const topPx = (startMinutes / 60) * ROW_HEIGHT;
+                  const heightPx = Math.max(
+                    36,
+                    (meeting.duration_minutes / 60) * ROW_HEIGHT
+                  );
+                  const isEnded = meeting.status === "ended";
+
+                  return (
+                    <div
+                      key={meeting.id}
+                      style={{ top: `${topPx}px`, height: `${heightPx}px` }}
+                      className={`absolute inset-x-1 z-10 overflow-hidden rounded-lg border px-2 py-1 text-[11px] leading-tight transition-colors ${
+                        isEnded
+                          ? "border-[#E5E8EC] bg-[#F5F6F8] text-[#525A66]"
+                          : "border-[#BFDBFE] bg-[#EAF2FF] text-[#131619] hover:bg-[#DCEAFF]"
+                      }`}
+                    >
+                      {isEnded ? (
+                        <p className="truncate font-semibold">{meeting.title}</p>
+                      ) : (
+                        <Link
+                          href={`/meeting/${meeting.meeting_code}?name=${encodeURIComponent("Alex Johnson")}`}
+                          className="block truncate font-semibold text-[#0B5CFF] hover:underline"
+                        >
+                          {meeting.title}
+                        </Link>
+                      )}
+                      <p className="mt-0.5 truncate text-[10px] tabular-nums opacity-80">
+                        {timeShortLabel.format(start)} · {meeting.duration_minutes}m
+                      </p>
+                    </div>
+                  );
+                })}
+              </div>
+            );
+          })}
+        </div>
       </div>
     </WorkspacePanel>
   );

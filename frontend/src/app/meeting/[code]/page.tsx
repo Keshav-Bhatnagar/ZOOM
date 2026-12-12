@@ -49,7 +49,17 @@ function MeetingRoomContent() {
   const [camOn, setCamOn] = useState(true);
   const [sharingScreen, setSharingScreen] = useState(false);
   const [recording, setRecording] = useState(false);
-  const [sidePanel, setSidePanel] = useState<"participants" | "chat" | null>("participants");
+  const [sidePanel, setSidePanel] = useState<"participants" | "chat" | "host-tools" | null>("participants");
+  const [showReactions, setShowReactions] = useState(false);
+  const [activeReaction, setActiveReaction] = useState("");
+  const [hostSettings, setHostSettings] = useState({
+    waitingRoom: true,
+    lockMeeting: false,
+    unmuteSelf: true,
+    startVideo: true,
+    chat: true,
+    renameSelf: true,
+  });
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
 
   const [chatInput, setChatInput] = useState("");
@@ -328,6 +338,11 @@ function MeetingRoomContent() {
                 </div>
               </div>
             )}
+            {activeReaction && (
+              <div className="absolute top-3 left-3 rounded-full bg-black/70 px-3 py-1 text-2xl shadow-lg">
+                {activeReaction}
+              </div>
+            )}
             <div className="absolute bottom-3 left-3 rounded-md bg-black/65 px-2.5 py-1 text-xs font-medium">
               {displayName || "You"} (You) {!micOn && "• Muted"}
             </div>
@@ -356,6 +371,8 @@ function MeetingRoomContent() {
               <h2 className="text-sm font-semibold">
                 {sidePanel === "participants"
                   ? `Participants (${participants.length || 1})`
+                  : sidePanel === "host-tools"
+                  ? "Host tools"
                   : "In-Meeting Chat"}
               </h2>
               <button
@@ -418,6 +435,64 @@ function MeetingRoomContent() {
                     </li>
                   )}
                 </ul>
+              </div>
+            ) : sidePanel === "host-tools" ? (
+              <div className="flex-1 space-y-5 overflow-y-auto p-4 text-sm">
+                <div className="space-y-3">
+                  <div className="text-xs font-semibold uppercase tracking-wider text-zinc-400">
+                    Meeting controls
+                  </div>
+                  {(
+                    [
+                      ["waitingRoom", "Waiting room"],
+                      ["lockMeeting", "Lock meeting"],
+                    ] as const
+                  ).map(([key, label]) => (
+                    <label
+                      key={key}
+                      className="flex cursor-pointer items-center justify-between rounded-lg bg-zinc-900/70 px-3 py-2"
+                    >
+                      <span>{label}</span>
+                      <input
+                        type="checkbox"
+                        checked={hostSettings[key]}
+                        onChange={() =>
+                          setHostSettings((s) => ({ ...s, [key]: !s[key] }))
+                        }
+                        className="h-4 w-4 accent-[#0B5CFF]"
+                      />
+                    </label>
+                  ))}
+                </div>
+
+                <div className="space-y-3">
+                  <div className="text-xs font-semibold uppercase tracking-wider text-zinc-400">
+                    Participant permissions
+                  </div>
+                  {(
+                    [
+                      ["unmuteSelf", "Unmute self"],
+                      ["startVideo", "Start video"],
+                      ["chat", "Chat"],
+                      ["renameSelf", "Rename self"],
+                    ] as const
+                  ).map(([key, label]) => (
+                    <label
+                      key={key}
+                      className="flex cursor-pointer items-center justify-between rounded-lg bg-zinc-900/70 px-3 py-2"
+                    >
+                      <span>{label}</span>
+                      <input
+                        type="checkbox"
+                        checked={hostSettings[key]}
+                        onChange={() =>
+                          setHostSettings((s) => ({ ...s, [key]: !s[key] }))
+                        }
+                        className="h-4 w-4 accent-[#0B5CFF]"
+                      />
+                    </label>
+                  ))}
+                </div>
               </div>
             ) : (
               <div className="flex flex-1 flex-col">
@@ -513,6 +588,48 @@ function MeetingRoomContent() {
           >
             Chat
           </button>
+          <div className="relative">
+            <button
+              type="button"
+              onClick={() => setShowReactions((r) => !r)}
+              className="rounded-xl bg-zinc-800 px-3.5 py-2 text-xs font-medium text-zinc-200 transition hover:bg-zinc-700"
+            >
+              React
+            </button>
+            {showReactions && (
+              <div className="absolute bottom-12 left-1/2 flex -translate-x-1/2 gap-2 rounded-xl border border-zinc-700 bg-zinc-900 px-3 py-2 shadow-xl">
+                {["👍", "👏", "❤️", "😂", "🎉"].map((emoji) => (
+                  <button
+                    key={emoji}
+                    type="button"
+                    onClick={() => {
+                      setActiveReaction(emoji);
+                      setShowReactions(false);
+                      setTimeout(() => setActiveReaction(""), 3000);
+                    }}
+                    className="text-lg transition hover:scale-125"
+                  >
+                    {emoji}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+          {isHost && (
+            <button
+              type="button"
+              onClick={() =>
+                setSidePanel((p) => (p === "host-tools" ? null : "host-tools"))
+              }
+              className={`rounded-xl px-3.5 py-2 text-xs font-medium transition ${
+                sidePanel === "host-tools"
+                  ? "bg-[#0B5CFF] text-white"
+                  : "bg-zinc-800 text-zinc-200 hover:bg-zinc-700"
+              }`}
+            >
+              Host tools
+            </button>
+          )}
           <button
             type="button"
             onClick={() => setSharingScreen((s) => !s)}

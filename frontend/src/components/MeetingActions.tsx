@@ -2,145 +2,291 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { type FormEvent, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { JoinMeetingModal } from "@/components/JoinMeetingModal";
-import { createInstantMeeting, formatMeetingCode, joinMeeting } from "@/lib/api";
+import { createInstantMeeting, formatMeetingCode } from "@/lib/api";
 
-const actionStyle = "group flex min-w-0 flex-col items-center gap-2.5 rounded-xl px-1 py-2 text-center text-xs font-semibold leading-tight text-slate-800 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-blue-700 disabled:opacity-60 sm:gap-3 sm:text-sm";
-const iconStyle = "grid size-14 shrink-0 place-items-center rounded-2xl text-white shadow-sm transition group-hover:-translate-y-0.5 sm:size-[4.25rem]";
-const blue = "bg-[#1555d6] hover:bg-[#1045b0]";
-const inputStyle = "w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus-visible:outline-2 focus-visible:outline-blue-700";
-const personalMeetingId = "9238462779";
+const PERSONAL_MEETING_ID = "9238462779";
+const DEFAULT_USER_NAME = "Alex Johnson";
 
 export function MeetingActions() {
   const router = useRouter();
-  const [creating, setCreating] = useState(false);
+  const [creatingMode, setCreatingMode] = useState<"instant" | "share" | null>(
+    null
+  );
   const [startError, setStartError] = useState("");
   const [showJoin, setShowJoin] = useState(false);
-  const [joining, setJoining] = useState(false);
-  const [joinCode, setJoinCode] = useState("");
-  const [displayName, setDisplayName] = useState("Alex Johnson");
-  const [joinError, setJoinError] = useState("");
-  const [copyStatus, setCopyStatus] = useState("");
+  const [newMenuOpen, setNewMenuOpen] = useState(false);
+  const [copiedPmi, setCopiedPmi] = useState(false);
+  const [todayNumber, setTodayNumber] = useState("12");
+  const dropdownRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setTodayNumber(String(new Date().getDate()));
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, []);
+
+  useEffect(() => {
+    if (!newMenuOpen) return;
+    function handleOutside(e: MouseEvent) {
+      if (dropdownRef.current && !dropdownRef.current.contains(e.target as Node)) {
+        setNewMenuOpen(false);
+      }
+    }
+    function handleEsc(e: KeyboardEvent) {
+      if (e.key === "Escape") setNewMenuOpen(false);
+    }
+    document.addEventListener("mousedown", handleOutside);
+    document.addEventListener("keydown", handleEsc);
+    return () => {
+      document.removeEventListener("mousedown", handleOutside);
+      document.removeEventListener("keydown", handleEsc);
+    };
+  }, [newMenuOpen]);
 
   async function copyPersonalMeetingId() {
     try {
-      await navigator.clipboard.writeText(personalMeetingId);
-      setCopyStatus("Copied");
+      await navigator.clipboard.writeText(PERSONAL_MEETING_ID);
+      setCopiedPmi(true);
+      setTimeout(() => setCopiedPmi(false), 1800);
     } catch {
-      setCopyStatus("Couldn’t copy ID");
+      setCopiedPmi(false);
     }
   }
 
-  async function startMeeting() {
-    setCreating(true);
+  async function startMeeting(mode: "instant" | "share") {
+    setNewMenuOpen(false);
+    setCreatingMode(mode);
     setStartError("");
     try {
-      const meeting = await createInstantMeeting();
-      router.push(`/meeting/${meeting.meeting_code}?name=${encodeURIComponent(displayName.trim() || "Alex Johnson")}`);
+      const title =
+        mode === "share" ? "Screen Share Session" : "Instant Meeting";
+      const meeting = await createInstantMeeting(title);
+      const query = new URLSearchParams({ name: DEFAULT_USER_NAME });
+      if (mode === "share") query.set("share", "1");
+      router.push(`/meeting/${meeting.meeting_code}?${query.toString()}`);
     } catch (error) {
-      setStartError(error instanceof Error ? error.message : "Could not start the meeting.");
-      setCreating(false);
-    }
-  }
-
-  async function submitJoin(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    setJoinError("");
-    const code = joinCode.replace(/\D/g, "");
-    if (!/^\d{10,11}$/.test(code)) {
-      setJoinError("Enter a 10- or 11-digit meeting ID.");
-      return;
-    }
-
-    const name = displayName.trim() || "Guest";
-    setJoining(true);
-    try {
-      await joinMeeting(code, name);
-      router.push(`/meeting/${code}?name=${encodeURIComponent(name)}`);
-    } catch (error) {
-      setJoinError(error instanceof Error ? error.message : "Could not join the meeting.");
-      setJoining(false);
+      setStartError(
+        error instanceof Error ? error.message : "Could not start the meeting."
+      );
+      setCreatingMode(null);
     }
   }
 
   return (
-    <section id="host" aria-label="Meeting actions" className="mx-auto mt-5 max-w-[26rem] scroll-mt-28 sm:mt-7">
-      <div className="grid grid-cols-3 gap-2 sm:gap-3">
-        <button
-          type="button"
-          disabled={creating || joining}
-          onClick={startMeeting}
-          className={actionStyle}
-        >
-          <span className={`${iconStyle} bg-[#c7490d] group-hover:bg-[#a93b09]`}>
-            <svg aria-hidden="true" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinejoin="round">
-              <rect x="2" y="5" width="13" height="14" rx="3" />
-              <path d="m15 10 7-4v12l-7-4" />
-            </svg>
-          </span>
-          {creating ? "Starting…" : "New Meeting"}
-        </button>
+    <section id="host" aria-label="Meeting quick actions" className="mt-8">
+      {/* Iconic 3-Button Centered Row matching latest app.zoom.us/wc/home */}
+      <div className="flex items-start justify-center gap-9 sm:gap-12">
+        {/* 1. New meeting (Orange squircle + dropdown chevron) */}
+        <div className="relative flex flex-col items-center" ref={dropdownRef}>
+          <button
+            type="button"
+            disabled={creatingMode !== null}
+            onClick={() => startMeeting("instant")}
+            className="group flex flex-col items-center focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#0B5CFF] disabled:opacity-60"
+          >
+            <span className="grid size-[58px] place-items-center rounded-[18px] bg-[#FF742E] text-white transition-transform duration-150 group-hover:-translate-y-0.5 group-hover:bg-[#E85E19]">
+              <svg
+                aria-hidden="true"
+                width="26"
+                height="26"
+                viewBox="0 0 24 24"
+                fill="currentColor"
+              >
+                <rect x="2.5" y="6" width="13.5" height="12" rx="3" />
+                <path d="M17.2 9.6 21.5 7v10l-4.3-2.6V9.6Z" />
+              </svg>
+            </span>
+          </button>
 
+          <button
+            type="button"
+            aria-expanded={newMenuOpen}
+            onClick={() => setNewMenuOpen((prev) => !prev)}
+            className="mt-2 inline-flex items-center gap-0.5 whitespace-nowrap rounded-md px-1.5 py-0.5 text-[13px] font-medium text-[#525A66] transition-colors hover:bg-[#F2F4F7] hover:text-[#131619]"
+          >
+            <span>{creatingMode === "instant" ? "Starting…" : "New meeting"}</span>
+            <svg
+              aria-hidden="true"
+              className="size-3.5 text-[#667080]"
+              viewBox="0 0 20 20"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.8"
+            >
+              <path d="m6 8 4 4 4-4" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+          </button>
+
+          {newMenuOpen && (
+            <div className="absolute left-1/2 top-full z-40 mt-2 w-60 -translate-x-1/2 overflow-hidden rounded-xl border border-[#E5E8EC] bg-white p-1.5 shadow-xl">
+              <button
+                type="button"
+                onClick={() => startMeeting("instant")}
+                className="flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-xs font-medium text-[#131619] hover:bg-[#F5F6F8]"
+              >
+                <span>Start with video</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => startMeeting("share")}
+                className="flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-xs font-medium text-[#131619] hover:bg-[#F5F6F8]"
+              >
+                <span>Start screen share</span>
+              </button>
+              <div className="my-1 border-t border-[#F0F2F5]" />
+              <Link
+                href={`/meeting/${PERSONAL_MEETING_ID}?name=${encodeURIComponent(DEFAULT_USER_NAME)}`}
+                onClick={() => setNewMenuOpen(false)}
+                className="block rounded-lg px-3 py-2 text-xs hover:bg-[#F5F6F8]"
+              >
+                <span className="block font-medium text-[#131619]">
+                  Use Personal Meeting ID
+                </span>
+                <span className="mt-0.5 block font-mono text-[11px] tabular-nums text-[#667080]">
+                  {formatMeetingCode(PERSONAL_MEETING_ID)}
+                </span>
+              </Link>
+              <button
+                type="button"
+                onClick={copyPersonalMeetingId}
+                className="flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-xs font-medium text-[#0B5CFF] hover:bg-[#F5F6F8]"
+              >
+                <span>{copiedPmi ? "Copied PMI" : "Copy Personal Meeting ID"}</span>
+              </button>
+            </div>
+          )}
+        </div>
+
+        {/* 2. Join (Blue squircle) */}
         <button
           id="join"
           type="button"
-          aria-expanded={showJoin}
-          aria-controls="join-meeting-form"
-          onClick={() => setShowJoin(!showJoin)}
-          className={`${actionStyle} scroll-mt-28`}
+          onClick={() => setShowJoin(true)}
+          className="group flex flex-col items-center focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#0B5CFF]"
         >
-          <span className={`${iconStyle} bg-[#1555d6] group-hover:bg-[#1045b0]`}>
-            <svg aria-hidden="true" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round">
-              <rect x="3" y="3" width="18" height="18" rx="4" />
-              <path d="M7.5 12h9M12 7.5v9" />
+          <span className="grid size-[58px] place-items-center rounded-[18px] bg-[#0B5CFF] text-white transition-transform duration-150 group-hover:-translate-y-0.5 group-hover:bg-[#0047D1]">
+            <svg
+              aria-hidden="true"
+              width="25"
+              height="25"
+              viewBox="0 0 24 24"
+              fill="none"
+            >
+              <rect x="3.5" y="3.5" width="17" height="17" rx="4.5" fill="currentColor" />
+              <path
+                d="M12 8v8M8 12h8"
+                stroke="#0B5CFF"
+                strokeWidth="2.4"
+                strokeLinecap="round"
+              />
             </svg>
           </span>
-          Join Meeting
+          <span className="mt-2 whitespace-nowrap py-0.5 text-[13px] font-medium text-[#525A66] group-hover:text-[#131619]">
+            Join
+          </span>
         </button>
 
-        <Link href="/schedule" className={actionStyle}>
-          <span className={`${iconStyle} bg-[#1555d6] group-hover:bg-[#1045b0]`}>
-            <svg aria-hidden="true" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round">
-              <rect x="3" y="5" width="18" height="16" rx="3" />
-              <path d="M8 3v4m8-4v4M3 10h18m-13 5h2m4 0h2" />
+        {/* 3. Schedule (Blue squircle with live date number) */}
+        <Link
+          href="/schedule"
+          className="group flex flex-col items-center focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#0B5CFF]"
+        >
+          <span className="grid size-[58px] place-items-center rounded-[18px] bg-[#0B5CFF] text-white transition-transform duration-150 group-hover:-translate-y-0.5 group-hover:bg-[#0047D1]">
+            <span className="flex size-[25px] flex-col items-center justify-between overflow-hidden rounded-[6px] bg-white pb-0.5 text-[#0B5CFF]">
+              <span className="h-[6px] w-full bg-[#0B5CFF]/25" />
+              <span className="text-[11px] font-bold leading-none tabular-nums">
+                {todayNumber}
+              </span>
+            </span>
+          </span>
+          <span className="mt-2 whitespace-nowrap py-0.5 text-[13px] font-medium text-[#525A66] group-hover:text-[#131619]">
+            Schedule
+          </span>
+        </Link>
+      </div>
+
+      {startError && (
+        <p role="alert" className="mt-4 text-center text-xs font-medium text-[#DC2626]">
+          {startError}
+        </p>
+      )}
+
+      {/* 3 Quick-Access Cards matching Screenshot 1 (Recordings / Summaries / My Notes slot) */}
+      <div className="mt-8 grid grid-cols-1 gap-3 sm:grid-cols-3">
+        <Link
+          href={`/meeting/${PERSONAL_MEETING_ID}?name=${encodeURIComponent(DEFAULT_USER_NAME)}`}
+          className="flex items-center gap-3 rounded-xl border border-[#E6E9EE] bg-white px-4 py-3.5 transition-colors hover:border-[#CFD6DF] hover:bg-[#FAFBFD]"
+        >
+          <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-[#FFF0F2] text-[#E11D48]">
+            <svg
+              aria-hidden="true"
+              className="size-4"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+            >
+              <circle cx="12" cy="12" r="8" />
+              <circle cx="12" cy="12" r="3" fill="currentColor" />
             </svg>
           </span>
-          Schedule Meeting
+          <span className="truncate text-[13px] font-semibold text-[#131619]">
+            Personal Room
+          </span>
+        </Link>
+
+        <Link
+          href="/calendar"
+          className="flex items-center gap-3 rounded-xl border border-[#E6E9EE] bg-white px-4 py-3.5 transition-colors hover:border-[#CFD6DF] hover:bg-[#FAFBFD]"
+        >
+          <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-[#EEF4FF] text-[#0B5CFF]">
+            <svg
+              aria-hidden="true"
+              className="size-4"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <rect x="4" y="5" width="16" height="15" rx="2" />
+              <path d="M8 3v4m8-4v4M4 10h16" />
+            </svg>
+          </span>
+          <span className="truncate text-[13px] font-semibold text-[#131619]">
+            Calendar
+          </span>
+        </Link>
+
+        <Link
+          href="/chat"
+          className="flex items-center gap-3 rounded-xl border border-[#E6E9EE] bg-white px-4 py-3.5 transition-colors hover:border-[#CFD6DF] hover:bg-[#FAFBFD]"
+        >
+          <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-[#F3EEFF] text-[#6D28D9]">
+            <svg
+              aria-hidden="true"
+              className="size-4"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5Z" />
+            </svg>
+          </span>
+          <span className="truncate text-[13px] font-semibold text-[#131619]">
+            My Notes
+          </span>
         </Link>
       </div>
 
       <JoinMeetingModal open={showJoin} onClose={() => setShowJoin(false)} />
-
-      <div className="mt-5 flex flex-wrap items-center justify-center gap-x-2 gap-y-1 text-xs text-slate-600">
-        <span>Personal Meeting ID</span>
-        <button
-          type="button"
-          aria-label="Copy personal meeting ID"
-          onClick={copyPersonalMeetingId}
-          className="font-mono font-semibold text-slate-900 hover:text-blue-700"
-        >
-          {formatMeetingCode(personalMeetingId)}
-        </button>
-        <span role="status">{copyStatus}</span>
-      </div>
-
-      {startError && <p role="alert" className="mt-3 text-sm text-red-700">{startError}</p>}
-
-      <form id="join-meeting-form" hidden={!showJoin} onSubmit={submitJoin} className="mt-5 space-y-3 rounded-2xl border border-indigo-100 bg-white p-4">
-        <label className="block space-y-1 text-sm font-medium">
-          <span>Meeting ID</span>
-          <input inputMode="numeric" required value={joinCode} onChange={(event) => setJoinCode(event.target.value)} className={inputStyle} />
-        </label>
-        <label className="block space-y-1 text-sm font-medium">
-          <span>Your name</span>
-          <input autoComplete="name" value={displayName} onChange={(event) => setDisplayName(event.target.value)} className={inputStyle} />
-        </label>
-        {joinError && <p role="alert" className="text-sm text-red-700">{joinError}</p>}
-        <button type="submit" disabled={joining || creating} className={`${blue} rounded-lg px-4 py-2 text-sm font-semibold text-white disabled:opacity-60`}>
-          {joining ? "Joining…" : "Join Meeting"}
-        </button>
-      </form>
     </section>
   );
 }
