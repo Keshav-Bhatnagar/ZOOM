@@ -1,14 +1,50 @@
+import hashlib
+import hmac
 import random
+import secrets
 from datetime import datetime, timezone
 from typing import Literal, Optional
 
 from fastapi import HTTPException
 from sqlalchemy.orm import Session, joinedload
 
-from app.models import AccountPersonalRoom, Meeting, Participant, User
+from app.models import AccountPersonalRoom, Meeting, MeetingHostToken, Participant, User
 from app.schemas import MeetingCreateInstant, MeetingSchedule
 
 PERSONAL_MEETING_CODE = "9238462779"
+
+
+def _hash_token(token: str) -> str:
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
+def is_personal_meeting(db: Session, meeting: Meeting, user: User | None = None) -> bool:
+    if meeting.meeting_code == PERSONAL_MEETING_CODE:
+        return True
+    if user is None:
+        return False
+    personal_room = db.get(AccountPersonalRoom, user.id)
+    return bool(personal_room and personal_room.meeting_id == meeting.id)
+
+
+def verify_host_token(db: Session, meeting_id: int, host_token: str | None) -> bool:
+    """Return True when a stored MeetingHostToken exists and matches host_token."""
+    if not host_token:
+        return False
+    record = db.get(MeetingHostToken, meeting_id)
+    return bool(record and hmac.compare_digest(_hash_token(host_token), record.token_hash))
+
+
+def issue_host_token(db: Session, meeting: Meeting) -> str:
+    """Create or rotate a cryptographic host capability token for a demo meeting."""
+    raw_token = secrets.token_urlsafe(32)
+    digest = _hash_token(raw_token)
+    record = db.get(MeetingHostToken, meeting.id)
+    if record:
+        record.token_hash = digest
+    else:
+        db.add(MeetingHostToken(meeting_id=meeting.id, token_hash=digest))
+    return raw_token
 
 
 def get_default_user(db: Session) -> User:
@@ -134,7 +170,9 @@ def rename_participant(
     return participant
 
 
-def create_instant_meeting(db: Session, payload: MeetingCreateInstant, account: User | None = None) -> Meeting:
+def create_instant_meeting(
+    db: Session, payload: MeetingCreateInstant, account: User | None = None
+) -> tuple[Meeting, str | None]:
     """Create an instant meeting with status='live' and add the host as a participant."""
     user = account or get_default_user(db)
     now = datetime.now(timezone.utc)
@@ -161,11 +199,14 @@ def create_instant_meeting(db: Session, payload: MeetingCreateInstant, account: 
             joined_at=now,
         )
     )
+    raw_host_token = issue_host_token(db, meeting) if account is None else None
     db.commit()
-    return get_meeting_by_code(db, meeting.meeting_code)
+    return get_meeting_by_code(db, meeting.meeting_code), raw_host_token
 
 
-def schedule_meeting(db: Session, payload: MeetingSchedule, account: User | None = None) -> Meeting:
+def schedule_meeting(
+    db: Session, payload: MeetingSchedule, account: User | None = None
+) -> tuple[Meeting, str | None]:
     """Create a future scheduled meeting with status='scheduled'."""
     user = account or get_default_user(db)
     meeting = Meeting(
@@ -179,8 +220,10 @@ def schedule_meeting(db: Session, payload: MeetingSchedule, account: User | None
         status="scheduled",
     )
     db.add(meeting)
+    db.flush()
+    raw_host_token = issue_host_token(db, meeting) if account is None else None
     db.commit()
-    return get_meeting_by_code(db, meeting.meeting_code)
+    return get_meeting_by_code(db, meeting.meeting_code), raw_host_token
 
 
 def join_meeting(db: Session, meeting_code: str, display_name: str, account: User | None = None) -> Participant:
@@ -205,11 +248,21 @@ def join_meeting(db: Session, meeting_code: str, display_name: str, account: Use
     return participant
 
 
-def require_meeting_owner(db: Session, meeting: Meeting, account: User | None) -> User:
-    user = account or get_default_user(db)
-    if meeting.host_id != user.id:
+def require_meeting_owner(
+    db: Session,
+    meeting: Meeting,
+    account: User | None,
+    host_token: str | None = None,
+) -> User:
+    if account is not None:
+        if meeting.host_id != account.id:
+            raise HTTPException(status_code=403, detail="Only the meeting host can perform this action")
+        return account
+
+    default_user = get_default_user(db)
+    if meeting.host_id != default_user.id or not verify_host_token(db, meeting.id, host_token):
         raise HTTPException(status_code=403, detail="Only the meeting host can perform this action")
-    return user
+    return default_user
 
 
 def account_personal_room(db: Session, account: User) -> Meeting:
@@ -230,20 +283,49 @@ def account_personal_room(db: Session, account: User) -> Meeting:
     return meeting
 
 
-def start_meeting_as_host(db: Session, meeting_code: str, account: User | None = None) -> Participant:
-    """Start the room for the assignment's default account and reuse its host row."""
+def start_meeting_as_host(
+    db: Session,
+    meeting_code: str,
+    account: User | None = None,
+    host_token: str | None = None,
+) -> tuple[Participant, str | None]:
+    """Start or resume a room for an authenticated owner or valid demo host-token holder."""
     meeting = get_meeting_by_code(db, meeting_code)
     # Serialize starts on the meeting row before inspecting or inserting its host.
     db.query(Meeting).filter(Meeting.id == meeting.id).update({Meeting.status: Meeting.status})
     db.refresh(meeting)
-    user = require_meeting_owner(db, meeting, account)
-    personal_room = db.get(AccountPersonalRoom, user.id)
-    is_personal = meeting.meeting_code == PERSONAL_MEETING_CODE or (personal_room and personal_room.meeting_id == meeting.id)
-    if meeting.status == "ended" and not is_personal:
-        raise HTTPException(status_code=400, detail="This meeting has already ended")
+
+    issued_token: str | None = None
+    if account is not None:
+        user = require_meeting_owner(db, meeting, account, host_token)
+        is_personal = is_personal_meeting(db, meeting, user)
+        if meeting.status == "ended" and not is_personal:
+            raise HTTPException(status_code=400, detail="This meeting has already ended")
+    else:
+        user = get_default_user(db)
+        if meeting.host_id != user.id:
+            raise HTTPException(status_code=403, detail="Only the meeting host can perform this action")
+        is_personal = is_personal_meeting(db, meeting, user)
+        record = db.get(MeetingHostToken, meeting.id)
+        if record is not None:
+            if not verify_host_token(db, meeting.id, host_token):
+                raise HTTPException(status_code=403, detail="Only the meeting host can perform this action")
+            if meeting.status == "ended" and not is_personal:
+                raise HTTPException(status_code=400, detail="This meeting has already ended")
+            issued_token = host_token
+        else:
+            if meeting.status == "ended" and not is_personal:
+                raise HTTPException(status_code=400, detail="This meeting has already ended")
+            if not is_personal and meeting.status != "scheduled":
+                raise HTTPException(status_code=403, detail="Only the meeting host can perform this action")
+            issued_token = issue_host_token(db, meeting)
 
     now = datetime.now(timezone.utc)
     if meeting.status != "live":
+        if meeting.status == "ended" and is_personal:
+            for prev in list(meeting.participants):
+                db.delete(prev)
+            db.flush()
         meeting.status = "live"
         meeting.started_at = now
         meeting.ended_at = None
@@ -266,7 +348,7 @@ def start_meeting_as_host(db: Session, meeting_code: str, account: User | None =
         db.add(host)
     db.commit()
     db.refresh(host)
-    return host
+    return host, issued_token
 
 
 def end_meeting(db: Session, meeting_code: str) -> Meeting:
@@ -278,5 +360,7 @@ def end_meeting(db: Session, meeting_code: str) -> Meeting:
     for p in meeting.participants:
         if p.left_at is None:
             p.left_at = now
+    if meeting.meeting_code == PERSONAL_MEETING_CODE:
+        db.query(MeetingHostToken).filter(MeetingHostToken.meeting_id == meeting.id).delete()
     db.commit()
     return get_meeting_by_code(db, meeting.meeting_code)

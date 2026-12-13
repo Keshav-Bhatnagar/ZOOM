@@ -1,9 +1,10 @@
 from collections import defaultdict
+from hmac import compare_digest
 from time import time
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
 from app.database import SessionLocal
-from app.models import AccountSession, Meeting, Participant, User
+from app.models import AccountSession, Meeting, MeetingHostToken, Participant, User
 from app.routers.auth import token_hash
 
 router = APIRouter(tags=["websocket"])
@@ -60,6 +61,7 @@ async def meeting_websocket(
     await manager.connect(code, websocket)
     tracked_participant_id = None
     host_token = ""
+    host_capability = ""
     try:
         while True:
             data = await websocket.receive_json()
@@ -75,14 +77,24 @@ async def meeting_websocket(
                     if participant and participant.meeting.meeting_code == code and participant.left_at is None:
                         token = data.get("accountToken")
                         token = token if isinstance(token, str) and len(token) <= 128 else ""
-                        if participant.role != "host" or owns_room(db, participant.meeting, token):
+                        secret = data.get("hostToken")
+                        secret = secret if isinstance(secret, str) and len(secret) <= 128 else ""
+                        if participant.role != "host" or owns_room(db, participant.meeting, token, secret):
                             tracked_participant_id = participant_id
                             host_token = token if participant.role == "host" else ""
+                            host_capability = secret if participant.role == "host" else ""
                 continue
-            if kind in {"host-settings", "meeting-ended", "mute-all", "participant-admitted", "participant-removed"}:
+            if kind in {
+                "host-settings",
+                "meeting-ended",
+                "mute-all",
+                "participant-admitted",
+                "participant-removed",
+                "ask-all-unmute",
+            }:
                 with SessionLocal() as db:
                     host = db.get(Participant, tracked_participant_id) if tracked_participant_id else None
-                    if not host or host.role != "host" or not owns_room(db, host.meeting, host_token):
+                    if not host or host.role != "host" or not owns_room(db, host.meeting, host_token, host_capability):
                         continue
             if data.get("type") == "chat" and data.get("sender") and data.get("text"):
                 manager.record_chat(code, data)
@@ -101,9 +113,12 @@ async def meeting_websocket(
         await manager.broadcast(code, {"type": "participant-removed"})
 
 
-def owns_room(db, meeting: Meeting, token: str) -> bool:
+def owns_room(db, meeting: Meeting, token: str, host_capability: str = "") -> bool:
     if token:
         session = db.get(AccountSession, token_hash(token))
         return bool(session and session.expires_at > int(time()) and session.user_id == meeting.host_id)
     demo = db.query(User).order_by(User.id).first()
-    return bool(demo and demo.id == meeting.host_id)
+    if not demo or demo.id != meeting.host_id or not host_capability:
+        return False
+    record = db.get(MeetingHostToken, meeting.id)
+    return bool(record and compare_digest(token_hash(host_capability), record.token_hash))

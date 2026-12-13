@@ -67,6 +67,10 @@ class MeetingJoin(BaseModel):
     display_name: str = Field(default="Guest", min_length=1, max_length=100)
 
 
+class ParticipantStartOut(ParticipantOut):
+    host_token: Optional[str] = None
+
+
 class ParticipantRename(BaseModel):
     display_name: str = Field(min_length=1, max_length=100)
 
@@ -93,6 +97,10 @@ class MeetingOut(BaseModel):
         return f"{FRONTEND_URL}/meeting/{self.meeting_code}"
 
     model_config = {"from_attributes": True}
+
+
+class MeetingHostOut(MeetingOut):
+    host_token: Optional[str] = None
 
 
 class RecordingOut(BaseModel):

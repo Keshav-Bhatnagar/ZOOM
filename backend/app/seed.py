@@ -102,16 +102,5 @@ def seed_database(db: Session) -> None:
         started_at=live_started,
     )
     db.add(live_meeting)
-    db.flush()
-
-    db.add(
-        Participant(
-            meeting_id=live_meeting.id,
-            user_id=default_user.id,
-            display_name=default_user.name,
-            role="host",
-            joined_at=live_started,
-        )
-    )
 
     db.commit()

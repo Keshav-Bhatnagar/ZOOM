@@ -102,6 +102,17 @@ class AccountPersonalRoom(Base):
     meeting_id: Mapped[int] = mapped_column(ForeignKey("meetings.id", ondelete="CASCADE"), unique=True)
 
 
+class MeetingHostToken(Base):
+    """Stores the SHA-256 digest of a Demo-mode room's host capability token."""
+
+    __tablename__ = "meeting_host_tokens"
+
+    meeting_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("meetings.id", ondelete="CASCADE"), primary_key=True
+    )
+    token_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+
+
 class Participant(Base):
     """Represents a person who joined a meeting (either a registered User or an ad-hoc guest)."""
 
