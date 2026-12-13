@@ -1,55 +1,13 @@
-from collections import defaultdict
 from hmac import compare_digest
 from time import time
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
 from app.database import SessionLocal
 from app.models import AccountSession, Meeting, MeetingHostToken, Participant, User
+from app.room_state import manager
 from app.routers.auth import token_hash
 
 router = APIRouter(tags=["websocket"])
-
-
-class RoomManager:
-    """Manages active WebSocket connections and chat history grouped by meeting_code."""
-
-    def __init__(self):
-        self.rooms: dict[str, set[WebSocket]] = defaultdict(set)
-        self.chat_history: dict[str, list[dict]] = defaultdict(list)
-
-    async def connect(self, code: str, websocket: WebSocket):
-        await websocket.accept()
-        self.rooms[code].add(websocket)
-        for msg in self.chat_history.get(code, []):
-            try:
-                await websocket.send_json(msg)
-            except Exception:
-                break
-
-    def disconnect(self, code: str, websocket: WebSocket):
-        if code in self.rooms:
-            self.rooms[code].discard(websocket)
-            if not self.rooms[code]:
-                del self.rooms[code]
-                self.chat_history.pop(code, None)
-
-    def record_chat(self, code: str, message: dict):
-        history = self.chat_history[code]
-        history.append(message)
-        if len(history) > 50:
-            del history[:-50]
-
-    async def broadcast(self, code: str, message: dict):
-        if code not in self.rooms:
-            return
-        for ws in list(self.rooms[code]):
-            try:
-                await ws.send_json(message)
-            except Exception:
-                self.disconnect(code, ws)
-
-
-manager = RoomManager()
 
 
 @router.websocket("/ws/meetings/{code}")
@@ -81,8 +39,10 @@ async def meeting_websocket(
                         secret = secret if isinstance(secret, str) and len(secret) <= 128 else ""
                         if participant.role != "host" or owns_room(db, participant.meeting, token, secret):
                             tracked_participant_id = participant_id
-                            host_token = token if participant.role == "host" else ""
-                            host_capability = secret if participant.role == "host" else ""
+                            if participant.role == "host":
+                                host_token = token
+                                host_capability = secret
+                                manager.register_host_socket(code, websocket)
                 continue
             if kind in {
                 "host-settings",

@@ -9,6 +9,7 @@ from fastapi import HTTPException
 from sqlalchemy.orm import Session, joinedload
 
 from app.models import AccountPersonalRoom, Meeting, MeetingHostToken, Participant, User
+from app.room_state import manager
 from app.schemas import MeetingCreateInstant, MeetingSchedule
 
 PERSONAL_MEETING_CODE = "9238462779"
@@ -296,6 +297,7 @@ def start_meeting_as_host(
     db.refresh(meeting)
 
     issued_token: str | None = None
+    claimed_demo_token = False
     if account is not None:
         user = require_meeting_owner(db, meeting, account, host_token)
         is_personal = is_personal_meeting(db, meeting, user)
@@ -308,17 +310,22 @@ def start_meeting_as_host(
         is_personal = is_personal_meeting(db, meeting, user)
         record = db.get(MeetingHostToken, meeting.id)
         if record is not None:
-            if not verify_host_token(db, meeting.id, host_token):
+            if verify_host_token(db, meeting.id, host_token):
+                if meeting.status == "ended" and not is_personal:
+                    raise HTTPException(status_code=400, detail="This meeting has already ended")
+                issued_token = host_token
+            elif is_personal and not manager.is_host_active(meeting.meeting_code):
+                issued_token = issue_host_token(db, meeting)
+                claimed_demo_token = True
+            else:
                 raise HTTPException(status_code=403, detail="Only the meeting host can perform this action")
-            if meeting.status == "ended" and not is_personal:
-                raise HTTPException(status_code=400, detail="This meeting has already ended")
-            issued_token = host_token
         else:
             if meeting.status == "ended" and not is_personal:
                 raise HTTPException(status_code=400, detail="This meeting has already ended")
             if not is_personal and meeting.status != "scheduled":
                 raise HTTPException(status_code=403, detail="Only the meeting host can perform this action")
             issued_token = issue_host_token(db, meeting)
+            claimed_demo_token = True
 
     now = datetime.now(timezone.utc)
     if meeting.status != "live":
@@ -348,6 +355,8 @@ def start_meeting_as_host(
         db.add(host)
     db.commit()
     db.refresh(host)
+    if claimed_demo_token:
+        manager.mark_host_claimed(meeting.meeting_code)
     return host, issued_token
 
 
@@ -362,5 +371,6 @@ def end_meeting(db: Session, meeting_code: str) -> Meeting:
             p.left_at = now
     if meeting.meeting_code == PERSONAL_MEETING_CODE:
         db.query(MeetingHostToken).filter(MeetingHostToken.meeting_id == meeting.id).delete()
+        manager.clear_host_claim(meeting.meeting_code)
     db.commit()
     return get_meeting_by_code(db, meeting.meeting_code)
