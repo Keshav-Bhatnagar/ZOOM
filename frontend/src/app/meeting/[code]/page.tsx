@@ -341,15 +341,26 @@ function MeetingRoomContent() {
       );
   }, [code]);
 
-  // If a guest arrives via direct ?name=... URL without joining first, enroll them in Waiting Room
+  // Enroll direct-link guests in Waiting Room, or reopen Personal Meeting Room when host enters
   useEffect(() => {
-    if (!joined || !meetingLoaded || isHostValue || myParticipantRecord) return;
-    const name = (displayName || "Guest").trim();
+    if (!joined || !meetingLoaded) return;
+    const shouldReopenAsHost = isHostValue && meeting?.status === "ended";
+    const shouldEnrollGuest = !isHostValue && !myParticipantRecord;
+    if (!shouldReopenAsHost && !shouldEnrollGuest) return;
+
+    const name = (displayName || (isHostValue ? "Alex Johnson" : "Guest")).trim();
     joinMeeting(code, name)
-      .then(() => getParticipants(code))
-      .then(setParticipants)
-      .catch(() => {});
-  }, [code, joined, meetingLoaded, isHostValue, myParticipantRecord, displayName]);
+      .then(() => getMeeting(code))
+      .then((updated) => {
+        setMeeting(updated);
+        setParticipants(updated.participants || []);
+      })
+      .catch((err) => {
+        if (meeting?.status === "ended") {
+          setError(err instanceof Error ? err.message : "This meeting has already ended");
+        }
+      });
+  }, [code, joined, meetingLoaded, isHostValue, meeting?.status, myParticipantRecord, displayName]);
 
   useEffect(() => {
     if (!joined) return;
