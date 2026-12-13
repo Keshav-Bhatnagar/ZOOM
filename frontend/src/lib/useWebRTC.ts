@@ -2,8 +2,36 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 
+function buildIceServers(): RTCIceServer[] {
+  const servers: RTCIceServer[] = [{ urls: "stun:stun.l.google.com:19302" }];
+  const rawList = process.env.NEXT_PUBLIC_ICE_SERVERS?.trim();
+  if (rawList) {
+    try {
+      const parsed = JSON.parse(rawList);
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        return parsed as RTCIceServer[];
+      }
+    } catch {
+      // Fall back to default STUN + optional TURN env vars when JSON is invalid.
+    }
+  }
+  const turnUrl = process.env.NEXT_PUBLIC_TURN_URL?.trim();
+  if (turnUrl) {
+    servers.push({
+      urls: turnUrl,
+      ...(process.env.NEXT_PUBLIC_TURN_USERNAME
+        ? { username: process.env.NEXT_PUBLIC_TURN_USERNAME }
+        : {}),
+      ...(process.env.NEXT_PUBLIC_TURN_CREDENTIAL
+        ? { credential: process.env.NEXT_PUBLIC_TURN_CREDENTIAL }
+        : {}),
+    });
+  }
+  return servers;
+}
+
 const ICE_SERVERS: RTCConfiguration = {
-  iceServers: [{ urls: "stun:stun.l.google.com:19302" }],
+  iceServers: buildIceServers(),
 };
 
 function makePeerId() {

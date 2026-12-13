@@ -11,6 +11,7 @@ import {
   endMeeting,
   formatMeetingCode,
   getMeeting,
+  getMeetingWebSocketUrl,
   getParticipants,
   joinMeeting,
   muteAllParticipants,
@@ -354,9 +355,7 @@ function MeetingRoomContent() {
   useEffect(() => {
     if (!joined) return;
     let disposed = false;
-    const apiBase = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
-    const wsUrl = apiBase.replace(/^http/, "ws") + `/ws/meetings/${code}`;
-    const ws = new WebSocket(wsUrl);
+    const ws = new WebSocket(getMeetingWebSocketUrl(code));
     wsRef.current = ws;
 
     ws.onopen = () => {

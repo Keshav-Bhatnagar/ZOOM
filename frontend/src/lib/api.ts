@@ -1,6 +1,14 @@
 import { Meeting, Participant, Recording } from "@/types/meeting";
 
-const API_BASE = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
+export const API_BASE = (
+  process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000"
+)
+  .trim()
+  .replace(/\/+$/, "");
+
+export function getMeetingWebSocketUrl(code: string): string {
+  return `${API_BASE.replace(/^http/, "ws")}/ws/meetings/${code}`;
+}
 
 async function request<T>(path: string, options?: RequestInit): Promise<T> {
   const headers: Record<string, string> = {};
