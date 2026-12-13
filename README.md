@@ -212,28 +212,21 @@ This is an excerpt. The export can also include key topics, summary highlights, 
 
 ### Product gallery
 
-Expand the captures that match the workflow you’re evaluating. The screenshots use sample data. Browser permissions and layout vary with the environment.
+The captures below use sample data and avatar-only tiles in place of webcam video feeds. Browser permissions and layout vary with the environment.
 
-<details>
-<summary><strong>Home · Meeting shortcuts and calendar agenda</strong></summary>
+#### Home & Join
 
 ![Home with a local clock, meeting shortcuts, and the Upcoming list](docs/screenshots/home-dashboard.png)
 
-</details>
-
-<details>
-<summary><strong>Join and Schedule · Meeting entry, compact form, advanced form</strong></summary>
-
 ![Join dialog with an input for a meeting ID or invite](docs/screenshots/join-modal.png)
+
+#### Scheduling (Compact Dialog & Complete Two-Column Form)
 
 ![Compact scheduler with date and time fields](docs/screenshots/schedule-compact.png)
 
 ![Scheduler showing advanced controls alongside core fields](docs/screenshots/schedule-advanced.png)
 
-</details>
-
-<details>
-<summary><strong>Live room · Gallery, Participants, annotation, and captions</strong></summary>
+#### Live Room (Gallery, Participants, Annotation & Captions)
 
 ![Host meeting view in the gallery layout](docs/screenshots/meeting-host-gallery.png)
 
@@ -242,8 +235,6 @@ Expand the captures that match the workflow you’re evaluating. The screenshots
 ![Shared screen with annotation tools](docs/screenshots/meeting-screen-share-annotate.png)
 
 ![Live captions and the takeaways panel in a sample room](docs/screenshots/meeting-captions-takeaways.png)
-
-</details>
 
 <details>
 <summary><strong>Image slots · Additional captures to add before submission</strong></summary>
