@@ -5,6 +5,12 @@ import { FormEvent, Suspense, useCallback, useEffect, useRef, useState } from "r
 import { HostToolsPanel, type HostSettings } from "@/components/HostToolsPanel";
 import { AnnotationOp, ScreenShareStage } from "@/components/ScreenShareStage";
 import { WhiteboardModal } from "@/components/WhiteboardModal";
+import {
+  extractMeetingTakeaways,
+  formatTakeawaysText,
+  normalizeTranscriptText,
+  type TranscriptEntry,
+} from "@/lib/meetingNlp";
 import { useWebRTC } from "@/lib/useWebRTC";
 import {
   admitParticipant,
@@ -14,14 +20,23 @@ import {
   getMeetingWebSocketUrl,
   getParticipants,
   joinMeeting,
+  getJoinedGuestId,
+  startMeetingAsHost,
+  getAccountToken,
+  getCurrentAccount,
+  getAccountPersonalRoom,
+  hostMeetingPath,
+  PERSONAL_MEETING_ID,
   muteAllParticipants,
   removeParticipant,
+  renameParticipant,
   uploadRecording,
 } from "@/lib/api";
 import { Meeting, Participant } from "@/types/meeting";
 import { MeetingCameraPreview } from "@/components/MeetingCameraPreview";
 import { MeetingDeviceSelect } from "@/components/MeetingDeviceSelect";
 import { MeetingMediaControl } from "@/components/MeetingMediaControl";
+import { MeetingOverflowAction, MeetingOverflowSection } from "@/components/MeetingOverflowMenu";
 import { MeetingSettings, type SettingsSection } from "@/components/MeetingSettings";
 import { useMeetingDevices } from "@/lib/useMeetingDevices";
 import { useMeetingMedia } from "@/lib/useMeetingMedia";
@@ -58,7 +73,9 @@ function MeetingRoomContent() {
   const searchParams = useSearchParams();
   const router = useRouter();
   const code = params.code;
-  const initialName = searchParams.get("name");
+  const initialName = searchParams.get("name")?.trim();
+  const startAsHost = searchParams.get("host") === "1";
+  const startSharing = searchParams.get("share") === "1";
   const screenStreamRef = useRef<MediaStream | null>(null);
   const [screenStream, setScreenStream] = useState<MediaStream | null>(null);
 
@@ -66,7 +83,7 @@ function MeetingRoomContent() {
   const [meetingLoaded, setMeetingLoaded] = useState(false);
   const [participants, setParticipants] = useState<Participant[]>([]);
   const [displayName, setDisplayName] = useState(initialName || "");
-  const [joined, setJoined] = useState(Boolean(initialName));
+  const [joined, setJoined] = useState(Boolean(initialName) || startAsHost);
   const [joining, setJoining] = useState(false);
 
   const { preferences, initialPreferences, update, saveError } = useMeetingPreferences();
@@ -74,12 +91,9 @@ function MeetingRoomContent() {
   const [cameraId, setCameraId] = useState("");
   const [microphoneId, setMicrophoneId] = useState("");
   const [speakerId, setSpeakerId] = useState("");
-  const isHostValue =
-    (meeting?.host?.name || "Alex Johnson").toLowerCase() ===
-    (displayName || "").toLowerCase();
-  const myParticipantRecord = participants.find(
-    (p) => p.display_name.toLowerCase() === (displayName || "").toLowerCase()
-  );
+  const [selfParticipantId, setSelfParticipantId] = useState<number | null>(null);
+  const myParticipantRecord = participants.find((p) => p.id === selfParticipantId && !p.left_at);
+  const isHostValue = myParticipantRecord?.role === "host";
   const isWaitingGuestValue =
     !isHostValue &&
     joined &&
@@ -101,15 +115,22 @@ function MeetingRoomContent() {
   const micOn = microphone.enabled;
   const camOn = camera.enabled;
   const [sharingScreen, setSharingScreen] = useState(false);
-  const [sidePanel, setSidePanel] = useState<"participants" | "chat" | "host-tools" | "notes" | null>("participants");
+  const [sidePanel, setSidePanel] = useState<"participants" | "chat" | "host-tools" | "notes" | null>(null);
   const [notesText, setNotesText] = useState("");
+  const [notesTab, setNotesTab] = useState<"notes" | "takeaways">("notes");
   const [captionsOn, setCaptionsOn] = useState(false);
+  const [captionLang, setCaptionLang] = useState<"en-US" | "hi-IN" | "en-IN">("en-US");
   const [captionText, setCaptionText] = useState("");
+  const [captionSpeaker, setCaptionSpeaker] = useState("");
+  const [transcript, setTranscript] = useState<TranscriptEntry[]>([]);
   const [statusBanner, setStatusBanner] = useState("");
   const [isSpeaking, setIsSpeaking] = useState(false);
   const [audioBlocked, setAudioBlocked] = useState(false);
   const [signalingFailed, setSignalingFailed] = useState(false);
   const remoteAudioRefs = useRef<Map<string, HTMLAudioElement>>(new Map());
+  const [editingSelfName, setEditingSelfName] = useState(false);
+  const [renameDraft, setRenameDraft] = useState("");
+  const [renaming, setRenaming] = useState(false);
   const [whiteboardOpen, setWhiteboardOpen] = useState(false);
   const [recording, setRecording] = useState(false);
   const [remoteRecordingBy, setRemoteRecordingBy] = useState<string | null>(null);
@@ -122,7 +143,8 @@ function MeetingRoomContent() {
   const wsRef = useRef<WebSocket | null>(null);
   const [sharingMode, setSharingMode] = useState<"screen" | "board" | null>(null);
   const [shareAudio, setShareAudio] = useState(true);
-  const [sharePrompt, setSharePrompt] = useState(searchParams.get("share") === "1");
+  const sharePickerOpen = useRef(false);
+  const [sharePrompt, setSharePrompt] = useState(startSharing);
   const [allowParticipantAnnotate, setAllowParticipantAnnotate] = useState(false);
   const annotateSenderIdRef = useRef<string>("");
   const remoteAnnotateHandlerRef = useRef<((op: AnnotationOp) => void) | null>(null);
@@ -145,9 +167,7 @@ function MeetingRoomContent() {
   const camForceDisableRef = useRef(camera.forceDisable);
   const sendByeRef = useRef(sendBye);
 
-  const myParticipantId = participants.find(
-    (p) => p.display_name.toLowerCase() === (displayName || "").toLowerCase()
-  )?.id;
+  const myParticipantId = myParticipantRecord?.id;
 
   useEffect(() => {
     if (!annotateSenderIdRef.current) {
@@ -268,6 +288,9 @@ function MeetingRoomContent() {
       } else if (key === "startVideo" && !next.startVideo) {
         setToast("Participant video disabled by host");
         setTimeout(() => setToast(""), 2500);
+      } else if (key === "renameSelf" && !next.renameSelf) {
+        setToast("Participants can no longer rename themselves");
+        setTimeout(() => setToast(""), 2500);
       }
     },
     [hostSettings, setToast]
@@ -330,44 +353,66 @@ function MeetingRoomContent() {
   }, [activeReaction]);
 
   useEffect(() => {
-    getMeeting(code)
-      .then((data) => {
+    let active = true;
+
+    async function loadMeeting() {
+      try {
+        if (startAsHost && code === PERSONAL_MEETING_ID && getAccountToken()) {
+          const room = await getAccountPersonalRoom();
+          if (active) window.location.replace(hostMeetingPath(room.meeting_code, startSharing));
+          return;
+        }
+        const [room, account] = await Promise.all([
+          getMeeting(code),
+          getAccountToken() && !startAsHost ? getCurrentAccount() : Promise.resolve(null),
+        ]);
+        let data = room;
+        if (!active) return;
+
+        if (startAsHost || account?.id === data.host_id) {
+          const host = await startMeetingAsHost(code);
+          if (!active) return;
+          setSelfParticipantId(host.id);
+          setDisplayName(host.display_name);
+          setJoined(true);
+          data = await getMeeting(code);
+        } else if ((account || initialName) && data.status !== "ended") {
+          const savedId = getJoinedGuestId(code);
+          const savedGuest = data.participants.find((p) =>
+            p.id === savedId && p.role === "guest" && !p.left_at &&
+            (account ? p.user_id === account.id : !p.user_id && p.display_name === initialName)
+          );
+          const guest = savedGuest ?? await joinMeeting(code, account?.name ?? initialName ?? "Guest");
+          if (!active) return;
+          setSelfParticipantId(guest.id);
+          setDisplayName(guest.display_name);
+          setJoined(true);
+          if (!savedGuest) data = await getMeeting(code);
+        }
+        if (!active) return;
+        if (data.status === "ended" && (account || initialName)) {
+          setError("This meeting has already ended");
+          return;
+        }
+
         setMeeting(data);
         setParticipants(data.participants || []);
         setMeetingLoaded(true);
-      })
-      .catch((err) =>
-        setError(err instanceof Error ? err.message : "Meeting not found")
-      );
-  }, [code]);
+      } catch (error) {
+        if (active) setError(error instanceof Error ? error.message : "Meeting not found");
+      }
+    }
 
-  // Enroll direct-link guests in Waiting Room, or reopen Personal Meeting Room when host enters
+    void loadMeeting();
+    return () => { active = false; };
+  }, [code, initialName, startAsHost, startSharing]);
+
   useEffect(() => {
     if (!joined || !meetingLoaded) return;
-    const shouldReopenAsHost = isHostValue && meeting?.status === "ended";
-    const shouldEnrollGuest = !isHostValue && !myParticipantRecord;
-    if (!shouldReopenAsHost && !shouldEnrollGuest) return;
-
-    const name = (displayName || (isHostValue ? "Alex Johnson" : "Guest")).trim();
-    joinMeeting(code, name)
-      .then(() => getMeeting(code))
-      .then((updated) => {
-        setMeeting(updated);
-        setParticipants(updated.participants || []);
-      })
-      .catch((err) => {
-        if (meeting?.status === "ended") {
-          setError(err instanceof Error ? err.message : "This meeting has already ended");
-        }
-      });
-  }, [code, joined, meetingLoaded, isHostValue, meeting?.status, myParticipantRecord, displayName]);
-
-  useEffect(() => {
-    if (!joined) return;
     getParticipants(code)
       .then(setParticipants)
       .catch(() => {});
-  }, [code, joined]);
+  }, [code, joined, meetingLoaded]);
 
   useEffect(() => {
     if (!joined) return;
@@ -395,6 +440,7 @@ function MeetingRoomContent() {
 
   useEffect(() => {
     if (!joined || !captionsOn) return;
+    let active = true;
     const SpeechRecognition =
       (window as unknown as { SpeechRecognition?: new () => unknown; webkitSpeechRecognition?: new () => unknown })
         .SpeechRecognition ||
@@ -403,6 +449,7 @@ function MeetingRoomContent() {
     if (!SpeechRecognition) {
       const t = window.setTimeout(() => {
         setCaptionText("Live captions are not supported in this browser.");
+        setCaptionSpeaker("");
       }, 0);
       return () => window.clearTimeout(t);
     }
@@ -410,17 +457,65 @@ function MeetingRoomContent() {
       continuous: boolean;
       interimResults: boolean;
       lang: string;
-      onresult: ((e: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null;
+      onresult: ((e: {
+        resultIndex?: number;
+        results: ArrayLike<ArrayLike<{ transcript: string }> & { isFinal?: boolean }>;
+      }) => void) | null;
+      onend: (() => void) | null;
       start: () => void;
       stop: () => void;
     };
     recognition.continuous = true;
     recognition.interimResults = true;
-    recognition.lang = "en-US";
+    recognition.lang = captionLang;
     recognition.onresult = (event) => {
-      const last = event.results[event.results.length - 1];
-      if (last && last[0]) {
-        setCaptionText(last[0].transcript);
+      const idx = event.resultIndex ?? event.results.length - 1;
+      const result = event.results[idx];
+      if (!result || !result[0]) return;
+      const raw = result[0].transcript;
+      const normalized = normalizeTranscriptText(raw);
+      if (!normalized) return;
+      const speaker = displayName || "You";
+      const isFinal = Boolean(result.isFinal);
+      setCaptionText(normalized);
+      setCaptionSpeaker(speaker);
+      if (wsRef.current?.readyState === WebSocket.OPEN) {
+        wsRef.current.send(
+          JSON.stringify({
+            type: "caption",
+            senderId: annotateSenderIdRef.current,
+            sender: speaker,
+            rawText: raw,
+            text: normalized,
+            isFinal,
+            lang: captionLang,
+          })
+        );
+      }
+      if (isFinal) {
+        const timestamp = new Date().toLocaleTimeString([], {
+          hour: "2-digit",
+          minute: "2-digit",
+        });
+        setTranscript((prev) => [
+          ...prev.slice(-199),
+          {
+            id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+            sender: speaker,
+            rawText: raw,
+            text: normalized,
+            timestamp,
+            lang: captionLang,
+          },
+        ]);
+      }
+    };
+    recognition.onend = () => {
+      if (!active) return;
+      try {
+        recognition.start();
+      } catch {
+        // ignore if already stopped or browser denies restart
       }
     };
     try {
@@ -428,17 +523,29 @@ function MeetingRoomContent() {
     } catch {
       const t = window.setTimeout(() => {
         setCaptionText("Could not start speech recognition.");
+        setCaptionSpeaker("");
       }, 0);
       return () => window.clearTimeout(t);
     }
     return () => {
+      active = false;
+      recognition.onend = null;
       try {
         recognition.stop();
       } catch {
         // ignore
       }
     };
-  }, [joined, captionsOn]);
+  }, [joined, captionsOn, captionLang, displayName]);
+
+  useEffect(() => {
+    if (!captionText) return;
+    const t = window.setTimeout(() => {
+      setCaptionText("");
+      setCaptionSpeaker("");
+    }, 5500);
+    return () => window.clearTimeout(t);
+  }, [captionText]);
 
   useEffect(() => {
     if (!joined || !micOn) return;
@@ -472,7 +579,7 @@ function MeetingRoomContent() {
   }, [joined, micOn, microphone.stream]);
 
   useEffect(() => {
-    if (!joined) return;
+    if (!joined || !meetingLoaded) return;
     let disposed = false;
     const ws = new WebSocket(getMeetingWebSocketUrl(code));
     wsRef.current = ws;
@@ -483,12 +590,12 @@ function MeetingRoomContent() {
         return;
       }
       setSignalingFailed(false);
-      ws.send(JSON.stringify({ type: "participant-joined" }));
       if (myParticipantIdRef.current) {
         ws.send(
-          JSON.stringify({ type: "register-participant", participantId: myParticipantIdRef.current })
+          JSON.stringify({ type: "register-participant", participantId: myParticipantIdRef.current, accountToken: getAccountToken() })
         );
       }
+      ws.send(JSON.stringify({ type: "participant-joined" }));
       if (!isWaitingGuestRef.current) {
         announceReadyRef.current();
       }
@@ -530,6 +637,37 @@ function MeetingRoomContent() {
             }
             if (!incoming.startVideo) {
               camForceDisableRef.current();
+            }
+            if (!incoming.renameSelf) {
+              setEditingSelfName(false);
+            }
+          }
+        } else if (
+          msg.type === "caption" &&
+          msg.senderId !== annotateSenderIdRef.current &&
+          msg.text
+        ) {
+          const speaker = typeof msg.sender === "string" && msg.sender ? msg.sender : "Participant";
+          const normalized = normalizeTranscriptText(String(msg.text));
+          if (normalized) {
+            setCaptionText(normalized);
+            setCaptionSpeaker(speaker);
+            if (msg.isFinal) {
+              const timestamp = new Date().toLocaleTimeString([], {
+                hour: "2-digit",
+                minute: "2-digit",
+              });
+              setTranscript((prev) => [
+                ...prev.slice(-199),
+                {
+                  id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+                  sender: speaker,
+                  rawText: String(msg.rawText || msg.text),
+                  text: normalized,
+                  timestamp,
+                  lang: String(msg.lang || "en-US"),
+                },
+              ]);
             }
           }
         } else if (
@@ -591,7 +729,8 @@ function MeetingRoomContent() {
           getParticipants(code).then(setParticipants).catch(() => {});
         } else if (
           msg.type === "participant-admitted" ||
-          msg.type === "participant-joined"
+          msg.type === "participant-joined" ||
+          msg.type === "participant-renamed"
         ) {
           getParticipants(code).then(setParticipants).catch(() => {});
         }
@@ -609,7 +748,7 @@ function MeetingRoomContent() {
         wsRef.current = null;
       }
     };
-  }, [code, joined, router]);
+  }, [code, joined, meetingLoaded, router]);
 
   useEffect(() => {
     if (joined && meetingLoaded && !isWaitingGuestValue) {
@@ -627,7 +766,7 @@ function MeetingRoomContent() {
     if (!joined || !myParticipantId) return;
     if (wsRef.current?.readyState === WebSocket.OPEN) {
       wsRef.current.send(
-        JSON.stringify({ type: "register-participant", participantId: myParticipantId })
+        JSON.stringify({ type: "register-participant", participantId: myParticipantId, accountToken: getAccountToken() })
       );
     }
   }, [joined, myParticipantId]);
@@ -641,11 +780,7 @@ function MeetingRoomContent() {
   }, [code, joined]);
 
   useEffect(() => {
-    if (!joined) return;
-    const hostCheck =
-      (meeting?.host?.name || "Alex Johnson").toLowerCase() ===
-      (displayName || "").toLowerCase();
-    if (!hostCheck) return;
+    if (!joined || !isHost) return;
     let hideTimer = 0;
     const showTimer = window.setTimeout(() => {
       setStatusBanner("You are host now.");
@@ -655,7 +790,7 @@ function MeetingRoomContent() {
       window.clearTimeout(showTimer);
       window.clearTimeout(hideTimer);
     };
-  }, [joined, meeting, displayName]);
+  }, [joined, isHost]);
 
   useEffect(() => {
     if (!joined) return;
@@ -740,15 +875,11 @@ function MeetingRoomContent() {
       setToast("Screen sharing stopped");
       setTimeout(() => setToast(""), 2000);
     }
-    try {
-      window.focus();
-    } catch {
-      // Browser may restrict programmatic tab focus in some contexts
-    }
   }, [setToast]);
 
   useEffect(() => {
     return () => {
+      sharePickerOpen.current = false;
       const activeStream = screenStreamRef.current;
       if (activeStream) {
         activeStream.getTracks().forEach((track: MediaStreamTrack) => {
@@ -767,34 +898,56 @@ function MeetingRoomContent() {
       stopScreenShare();
       return;
     }
+    if (sharePickerOpen.current) return;
+    if (!navigator.mediaDevices?.getDisplayMedia) {
+      setToast("This browser cannot share a screen. You can still share a whiteboard.");
+      setTimeout(() => setToast(""), 3500);
+      return;
+    }
+    sharePickerOpen.current = true;
     try {
-      const stream = await navigator.mediaDevices.getDisplayMedia({
+      type FocusController = { setFocusBehavior?: (behavior: "no-focus-change") => void };
+      const CaptureController = (window as Window & { CaptureController?: new () => FocusController }).CaptureController;
+      const controller = CaptureController ? new CaptureController() : undefined;
+      controller?.setFocusBehavior?.("no-focus-change");
+      const options: DisplayMediaStreamOptions & { controller?: FocusController } = {
         video: true,
         audio: shareAudio,
-      });
+      };
+      if (controller) options.controller = controller;
+      const stream = await navigator.mediaDevices.getDisplayMedia(options);
+      if (!sharePickerOpen.current) {
+        stream.getTracks().forEach((track) => track.stop());
+        return;
+      }
       screenStreamRef.current = stream;
       setScreenStream(stream);
       setSharingMode("screen");
       setSharingScreen(true);
+      setSidePanel(null);
       const handleStreamEnded = () => {
         stopScreenShare();
       };
-      stream.getTracks().forEach((track) => {
+      stream.getVideoTracks().forEach((track) => {
         track.onended = handleStreamEnded;
       });
       stream.addEventListener("inactive", handleStreamEnded, { once: true });
     } catch {
       setToast("Screen share cancelled or not permitted");
       setTimeout(() => setToast(""), 2500);
+    } finally {
+      sharePickerOpen.current = false;
     }
   };
 
   const startBoardShare = () => {
+    if (sharePickerOpen.current) return;
     setActivePopover(null);
     setSharePrompt(false);
     stopScreenShare(false);
     setSharingMode("board");
     setSharingScreen(true);
+    setSidePanel(null);
     if (wsRef.current?.readyState === WebSocket.OPEN) {
       wsRef.current.send(
         JSON.stringify({
@@ -891,11 +1044,6 @@ function MeetingRoomContent() {
         if (wsRef.current?.readyState === WebSocket.OPEN) {
           wsRef.current.send(JSON.stringify({ type: "meeting-ended" }));
         }
-      } else if (myParticipantId) {
-        await removeParticipant(code, myParticipantId);
-        if (wsRef.current?.readyState === WebSocket.OPEN) {
-          wsRef.current.send(JSON.stringify({ type: "participant-removed" }));
-        }
       }
     } finally {
       stopScreenShare(false);
@@ -913,14 +1061,15 @@ function MeetingRoomContent() {
     const name = displayName.trim() || "Guest";
     setJoining(true);
     try {
-      await joinMeeting(code, name);
+      const participant = await joinMeeting(code, name);
       const [updatedMeeting, updatedParticipants] = await Promise.all([
         getMeeting(code),
         getParticipants(code),
       ]);
       setMeeting(updatedMeeting);
       setParticipants(updatedParticipants);
-      setDisplayName(name);
+      setSelfParticipantId(participant.id);
+      setDisplayName(participant.display_name);
       setJoined(true);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not join meeting");
@@ -992,6 +1141,44 @@ function MeetingRoomContent() {
     }
   };
 
+  const handleRenameSelf = async (name: string) => {
+    if (!myParticipantId || renaming) return;
+    if (!isHost && !hostSettings.renameSelf) {
+      setEditingSelfName(false);
+      setToast("Host disabled renaming");
+      setTimeout(() => setToast(""), 2500);
+      return;
+    }
+    const nextName = name.trim();
+    if (!nextName || nextName === displayName) return;
+    setRenaming(true);
+    try {
+      const updated = await renameParticipant(code, myParticipantId, nextName);
+      setSelfParticipantId(updated.id);
+      setDisplayName(updated.display_name);
+      setParticipants((prev) =>
+        prev.map((p) => (p.id === updated.id ? updated : p))
+      );
+      setEditingSelfName(false);
+      if (wsRef.current?.readyState === WebSocket.OPEN) {
+        wsRef.current.send(
+          JSON.stringify({
+            type: "participant-renamed",
+            participantId: updated.id,
+            displayName: updated.display_name,
+          })
+        );
+      }
+      setToast(`Renamed to ${updated.display_name}`);
+      setTimeout(() => setToast(""), 2000);
+    } catch (err) {
+      setToast(err instanceof Error ? err.message : "Could not rename");
+      setTimeout(() => setToast(""), 2000);
+    } finally {
+      setRenaming(false);
+    }
+  };
+
   if (error) {
     return (
       <div className="flex min-h-screen flex-col items-center justify-center gap-4 bg-[#131619] text-zinc-100">
@@ -1005,6 +1192,10 @@ function MeetingRoomContent() {
         </button>
       </div>
     );
+  }
+
+  if (!meetingLoaded) {
+    return <div role="status" className="grid min-h-48 flex-1 place-items-center bg-[#131619] text-zinc-300">Loading meeting…</div>;
   }
 
   if (!joined) {
@@ -1059,8 +1250,8 @@ function MeetingRoomContent() {
     );
   }
 
-  const waitingParticipants = participants.filter((p) => p.status === "waiting");
-  const admittedParticipants = participants.filter((p) => p.status !== "waiting");
+  const waitingParticipants = participants.filter((p) => !p.left_at && p.status === "waiting");
+  const admittedParticipants = participants.filter((p) => !p.left_at && p.status !== "waiting");
 
   if (isWaitingGuest) {
     return (
@@ -1088,7 +1279,7 @@ function MeetingRoomContent() {
   }
 
   const otherParticipants = admittedParticipants.filter(
-    (p) => p.display_name.toLowerCase() !== (displayName || "").toLowerCase()
+    (p) => p.id !== myParticipantId
   );
   const activeRemoteShare =
     !screenStream && sharingMode !== "board"
@@ -1386,8 +1577,13 @@ function MeetingRoomContent() {
       )}
 
       {captionsOn && captionText && (
-        <div className="fixed bottom-20 left-1/2 z-40 max-w-xl -translate-x-1/2 rounded-xl bg-black/80 px-4 py-2 text-center text-sm text-white shadow-lg">
-          {captionText}
+        <div className="fixed bottom-20 left-1/2 z-40 max-w-2xl -translate-x-1/2 rounded-xl border border-zinc-700/80 bg-black/85 px-4 py-2 text-center text-sm text-white shadow-xl">
+          {captionSpeaker && (
+            <span className="mr-1.5 font-semibold text-[#60A5FA]">
+              {captionSpeaker}:
+            </span>
+          )}
+          <span>{captionText}</span>
         </div>
       )}
 
@@ -1738,7 +1934,7 @@ function MeetingRoomContent() {
       </section>
 
       {/* Compact Zoom Bottom Toolbar */}
-      <footer className="relative flex shrink-0 flex-wrap items-center justify-between gap-y-1 bg-[#0c0d0f] px-3 py-1.5 sm:px-4">
+      <footer className="@container relative flex min-w-0 shrink-0 items-center justify-between gap-1 bg-[#0c0d0f] px-2 pt-1.5 pb-[max(.375rem,env(safe-area-inset-bottom))] md:px-3">
         {preferences.reactionsByToolbar && <div role="status" className="pointer-events-none absolute inset-x-0 bottom-full z-10 mb-2 flex justify-center">{reaction}</div>}
         <div className="flex items-center gap-1" data-popover-root>
           <MeetingMediaControl
@@ -1748,6 +1944,8 @@ function MeetingRoomContent() {
             open={activePopover === "audio"}
             onToggle={handleToggleMic}
             onMenu={() => setActivePopover((current) => current === "audio" ? null : "audio")}
+            issue={microphone.unavailable ? { title: "Microphone unavailable", detail: microphone.failure || "Check permissions or choose another input." } : undefined}
+            actions={<MeetingOverflowAction icon="settings" onClick={() => openSettings("Audio")}>Audio settings</MeetingOverflowAction>}
             icon={
               <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none">
                 <path
@@ -1766,10 +1964,8 @@ function MeetingRoomContent() {
               </svg>
             }
           >
-            {microphone.unavailable && <p role="status" className="text-xs text-rose-200">Microphone unavailable. Check permissions or choose another device.</p>}
-            <MeetingDeviceSelect label="Microphone" kind="audioinput" devices={devices} {...microphoneSelection} />
-            <MeetingDeviceSelect label="Test speaker output" kind="audiooutput" devices={devices} {...speakerSelection} />
-            <button type="button" onClick={() => openSettings("Audio")} className="rounded-lg px-2 py-1.5 text-left hover:bg-white/10">Audio settings</button>
+            <MeetingDeviceSelect compact label="Microphone" kind="audioinput" devices={devices} {...microphoneSelection} />
+            <MeetingDeviceSelect compact label="Speaker" kind="audiooutput" devices={devices} {...speakerSelection} />
           </MeetingMediaControl>
           <MeetingMediaControl
             label={camOn ? "Stop Video" : "Video"}
@@ -1778,6 +1974,13 @@ function MeetingRoomContent() {
             open={activePopover === "video"}
             onToggle={handleToggleCam}
             onMenu={() => setActivePopover((current) => current === "video" ? null : "video")}
+            issue={camera.unavailable ? { title: "Camera unavailable", detail: camera.failure || "Check permissions or choose another camera." } : undefined}
+            actions={
+              <>
+                <MeetingOverflowAction icon="background" onClick={() => openSettings("Background")}>Preview appearance</MeetingOverflowAction>
+                <MeetingOverflowAction icon="settings" onClick={() => openSettings("Video")}>Video settings</MeetingOverflowAction>
+              </>
+            }
             icon={
               <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none">
                 <rect x="2" y="6" width="14" height="12" rx="2.5" stroke="currentColor" strokeWidth="1.8" />
@@ -1791,15 +1994,12 @@ function MeetingRoomContent() {
               </svg>
             }
           >
-            {camera.unavailable && <p role="status" className="text-xs text-rose-200">Camera unavailable. Check permissions or choose another device.</p>}
-            <MeetingDeviceSelect label="Camera" kind="videoinput" devices={devices} {...cameraSelection} />
-            <button type="button" onClick={() => openSettings("Background")} className="rounded-lg px-2 py-1.5 text-left hover:bg-white/10">Preview appearance</button>
-            <button type="button" onClick={() => openSettings("Video")} className="rounded-lg px-2 py-1.5 text-left hover:bg-white/10">Video settings</button>
+            <MeetingDeviceSelect compact label="Camera" kind="videoinput" devices={devices} {...cameraSelection} />
           </MeetingMediaControl>
         </div>
 
-        <div className="flex flex-wrap items-center gap-0.5">
-          <div className="flex items-center">
+        <div className="flex shrink-0 items-center gap-0.5">
+          <div className="hidden items-center @min-[32rem]:flex">
             <button
               type="button"
               onClick={() =>
@@ -1836,7 +2036,7 @@ function MeetingRoomContent() {
             </button>
           </div>
 
-          <div className="flex items-center">
+          <div className="hidden items-center @min-[32rem]:flex">
             <button
               type="button"
               onClick={() => setSidePanel((p) => (p === "chat" ? null : "chat"))}
@@ -1863,14 +2063,14 @@ function MeetingRoomContent() {
             </button>
           </div>
 
-          <div className="sm:relative" data-popover-root>
+          <div className="@min-[32rem]:relative" data-popover-root>
             <button
               type="button"
               aria-expanded={activePopover === "react"}
               onClick={() =>
                 setActivePopover((p) => (p === "react" ? null : "react"))
               }
-              className="flex flex-col items-center gap-0.5 rounded-lg px-2 py-1 text-[11px] leading-tight text-zinc-200 transition hover:bg-zinc-800/80"
+              className="hidden flex-col items-center gap-0.5 rounded-lg px-2 py-1 text-[11px] leading-tight text-zinc-200 transition hover:bg-zinc-800/80 @min-[32rem]:flex"
             >
               <svg aria-hidden="true" width="18" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
                 <path d="M20.4 5.4a5.2 5.2 0 0 0-7.4 0L12 6.5l-1-1.1a5.2 5.2 0 0 0-7.4 7.4l1 1L12 21l7.4-7.2 1-1a5.2 5.2 0 0 0 0-7.4Z" />
@@ -1914,10 +2114,14 @@ function MeetingRoomContent() {
             )}
           </div>
 
-          <div className="relative flex items-center" data-popover-root>
+          <div className="flex items-center @min-[32rem]:relative" data-popover-root>
             <button
               type="button"
-              onClick={toggleShareScreen}
+              aria-expanded={!sharingScreen ? activePopover === "share" : undefined}
+              onClick={() => {
+                if (sharingScreen) void toggleShareScreen();
+                else setActivePopover((current) => current === "share" ? null : "share");
+              }}
               className={`flex flex-col items-center gap-0.5 rounded-lg px-2 py-1 text-[11px] leading-tight transition ${
                 sharingScreen
                   ? "text-emerald-400 hover:bg-zinc-800/80"
@@ -1937,7 +2141,7 @@ function MeetingRoomContent() {
               onClick={() =>
                 setActivePopover((p) => (p === "share" ? null : "share"))
               }
-              className="hidden h-8 w-4 place-items-center rounded text-zinc-400 hover:bg-zinc-800/80 hover:text-zinc-200 sm:grid"
+              className="hidden h-8 w-4 place-items-center rounded text-zinc-400 hover:bg-zinc-800/80 hover:text-zinc-200 @min-[32rem]:grid"
             >
               <svg aria-hidden="true" width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.75">
                 <path d="m4 10 4-4 4 4" strokeLinecap="round" strokeLinejoin="round" />
@@ -1945,13 +2149,13 @@ function MeetingRoomContent() {
             </button>
 
             {activePopover === "share" && (
-              <div className="absolute bottom-full left-1/2 z-50 mb-2 w-60 -translate-x-1/2 rounded-xl border border-zinc-700/80 bg-[#18191c] py-1.5 text-xs text-zinc-200 shadow-2xl">
+              <div className="absolute inset-x-2 bottom-full z-50 mb-2 rounded-xl border border-zinc-700/80 bg-[#18191c] py-1.5 text-xs text-zinc-200 shadow-2xl @min-[32rem]:inset-x-auto @min-[32rem]:right-0 @min-[32rem]:w-64">
                 <button
                   type="button"
                   onClick={toggleShareScreen}
                   className="flex w-full items-center justify-between px-3.5 py-2 text-left hover:bg-white/10"
                 >
-                  <span>{sharingScreen ? "Stop sharing" : "Share Screen / Window / Tab"}</span>
+                  <span>{sharingScreen ? "Stop sharing" : "Choose a tab, window, or screen"}</span>
                 </button>
                 <button
                   type="button"
@@ -1977,7 +2181,7 @@ function MeetingRoomContent() {
           <button
             type="button"
             onClick={toggleRecording}
-            className={`flex flex-col items-center gap-0.5 rounded-lg px-2 py-1 text-[11px] leading-tight transition ${
+            className={`hidden flex-col items-center gap-0.5 rounded-lg px-2 py-1 text-[11px] leading-tight transition @min-[42rem]:flex ${
               recording
                 ? "text-red-400 hover:bg-zinc-800/80"
                 : "text-zinc-200 hover:bg-zinc-800/80"
@@ -1995,7 +2199,7 @@ function MeetingRoomContent() {
               onClick={() =>
                 setSidePanel((p) => (p === "host-tools" ? null : "host-tools"))
               }
-              className={`flex flex-col items-center gap-0.5 rounded-lg px-2 py-1 text-[11px] leading-tight transition ${
+              className={`hidden flex-col items-center gap-0.5 rounded-lg px-2 py-1 text-[11px] leading-tight transition @min-[42rem]:flex ${
                 sidePanel === "host-tools"
                   ? "bg-zinc-800/90 text-white"
                   : "text-zinc-200 hover:bg-zinc-800/80"
@@ -2015,9 +2219,12 @@ function MeetingRoomContent() {
             </button>
           )}
 
-          <div className="relative" data-popover-root>
+          <div data-popover-root>
             <button
               type="button"
+              aria-label="More meeting controls"
+              aria-expanded={activePopover === "more"}
+              aria-controls={activePopover === "more" ? "meeting-overflow" : undefined}
               onClick={() =>
                 setActivePopover((p) => (p === "more" ? null : "more"))
               }
@@ -2032,44 +2239,44 @@ function MeetingRoomContent() {
               <span>More</span>
             </button>
             {activePopover === "more" && (
-              <div className="absolute right-0 bottom-14 z-50 grid w-72 grid-cols-3 gap-2 rounded-xl border border-zinc-700 bg-[#1E2228] p-3 text-center text-[11px] shadow-2xl">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setCaptionsOn((c) => !c);
+              <div id="meeting-overflow" aria-label="More meeting controls" className="absolute right-2 bottom-full z-50 mb-2 max-h-[min(23rem,65dvh)] w-60 max-w-[calc(100%-1rem)] divide-y divide-white/10 overflow-y-auto overscroll-contain rounded-xl border border-zinc-700 bg-[#1b1e25] py-1 shadow-xl">
+                <MeetingOverflowSection title="People" className="@min-[32rem]:hidden">
+                  <MeetingOverflowAction icon="participants" detail={admittedParticipants.length || 1} active={sidePanel === "participants"} onClick={() => {
                     setActivePopover(null);
-                  }}
-                  className="whitespace-nowrap rounded-lg p-2 hover:bg-zinc-800"
-                >
-                  {captionsOn ? "Hide Captions" : "Show Captions"}
-                </button>
-                <button
-                  type="button"
-                  onClick={startBoardShare}
-                  className="whitespace-nowrap rounded-lg p-2 hover:bg-zinc-800"
-                >
-                  Whiteboards
-                </button>
-                <button
-                  type="button"
-                  onClick={() => openSettings("General")}
-                  className="whitespace-nowrap rounded-lg p-2 hover:bg-zinc-800"
-                >
-                  Settings
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setActivePopover(null)}
-                  className="col-span-3 whitespace-nowrap rounded-lg p-2 hover:bg-zinc-800"
-                >
-                  Stop Incoming Video
-                </button>
+                    setSidePanel((current) => current === "participants" ? null : "participants");
+                  }}>Participants</MeetingOverflowAction>
+                  <MeetingOverflowAction icon="chat" active={sidePanel === "chat"} onClick={() => {
+                    setActivePopover(null);
+                    setSidePanel((current) => current === "chat" ? null : "chat");
+                  }}>Chat</MeetingOverflowAction>
+                  <MeetingOverflowAction icon="reaction" onClick={() => setActivePopover("react")}>React</MeetingOverflowAction>
+                </MeetingOverflowSection>
+                <MeetingOverflowSection title="Meeting tools">
+                  <MeetingOverflowAction icon="record" active={recording} onClick={() => {
+                    setActivePopover(null);
+                    toggleRecording();
+                  }} className="@min-[42rem]:hidden">{recording ? "Stop recording" : "Record meeting"}</MeetingOverflowAction>
+                  {isHost && (
+                    <MeetingOverflowAction icon="shield" active={sidePanel === "host-tools"} onClick={() => {
+                      setActivePopover(null);
+                      setSidePanel((current) => current === "host-tools" ? null : "host-tools");
+                    }} className="@min-[42rem]:hidden">Host tools</MeetingOverflowAction>
+                  )}
+                  <MeetingOverflowAction icon="board" onClick={startBoardShare}>Share whiteboard</MeetingOverflowAction>
+                </MeetingOverflowSection>
+                <MeetingOverflowSection title="Preferences">
+                  <MeetingOverflowAction icon="captions" active={captionsOn} onClick={() => {
+                    setCaptionsOn((current) => !current);
+                    setActivePopover(null);
+                  }}>{captionsOn ? "Hide captions" : "Show captions"}</MeetingOverflowAction>
+                  <MeetingOverflowAction icon="settings" onClick={() => openSettings("General")}>Meeting settings</MeetingOverflowAction>
+                </MeetingOverflowSection>
               </div>
             )}
           </div>
         </div>
 
-        <div className="relative">
+        <div className="relative shrink-0">
           <button
             type="button"
             onClick={() => {
@@ -2079,7 +2286,7 @@ function MeetingRoomContent() {
                 void handleLeave(false);
               }
             }}
-            className="flex flex-col items-center gap-0.5 rounded-lg px-2.5 py-1 text-[11px] leading-tight text-zinc-100 transition hover:bg-zinc-800/80"
+            className="flex min-h-11 flex-col items-center justify-center gap-0.5 rounded-lg px-2.5 py-1 text-[11px] leading-tight text-zinc-100 transition hover:bg-zinc-800/80 md:min-h-0"
           >
             <svg aria-hidden="true" width="19" height="17" viewBox="0 0 24 24" fill="none">
               <path
@@ -2133,7 +2340,7 @@ function MeetingRoomContent() {
 
       {/* Full-Height Zoom Docked Right Panel (Participants / Chat / Host tools / Notes) */}
       {sidePanel && (
-        <aside className="fixed inset-y-0 right-0 z-40 flex w-[304px] shrink-0 flex-col bg-[#1b1c1f] shadow-2xl md:static md:m-1.5 md:ml-1.5 md:rounded-xl md:border md:border-zinc-800/80 md:shadow-none">
+        <aside className="fixed inset-x-0 bottom-0 z-40 flex h-[min(72dvh,38rem)] min-h-0 shrink-0 flex-col rounded-t-2xl border-t border-zinc-700 bg-[#1b1c1f] pb-[env(safe-area-inset-bottom)] shadow-2xl md:static md:m-1.5 md:ml-1.5 md:h-auto md:w-[304px] md:rounded-xl md:border md:border-zinc-800/80 md:pb-0 md:shadow-none">
           <div className="relative flex items-center justify-center border-b border-zinc-800/70 px-4 py-2.5">
             <h2 className="text-[13px] font-semibold text-zinc-100">
               {sidePanel === "participants"
@@ -2195,61 +2402,107 @@ function MeetingRoomContent() {
               <ul className="flex-1 space-y-0.5 overflow-y-auto px-2 py-2 text-[13px]">
                 {admittedParticipants.length ? (
                   admittedParticipants.map((p) => {
-                    const isSelfRow =
-                      p.display_name.toLowerCase() === (displayName || "").toLowerCase();
+                    const isSelfRow = p.id === myParticipantId;
                     const rowMuted = isSelfRow ? !micOn : Boolean(p.is_muted);
                     const rowVideoOff = isSelfRow ? !camOn : false;
                     return (
                       <li
                         key={p.id}
-                        className="flex items-center justify-between gap-2 rounded-lg px-2 py-1.5 hover:bg-white/5"
+                        className="rounded-lg px-2 py-1.5 hover:bg-white/5"
                       >
-                        <div className="flex min-w-0 items-center gap-2.5">
-                          <span
-                            className={`grid size-7 shrink-0 place-items-center rounded-[8px] text-[11px] font-medium text-white ${
-                              p.role === "host" ? "bg-[#9c3ee6]" : "bg-[#0d6bde]"
-                            }`}
-                          >
-                            {getInitials(p.display_name)}
-                          </span>
-                          <span className="truncate text-zinc-100">
-                            {p.display_name}
-                            <span className="ml-1 text-zinc-400">
-                              {p.role === "host" && isSelfRow
-                                ? "(Host, me)"
-                                : p.role === "host"
-                                  ? "(Host)"
-                                  : isSelfRow
-                                    ? "(me)"
-                                    : ""}
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex min-w-0 items-center gap-2.5">
+                            <span
+                              className={`grid size-7 shrink-0 place-items-center rounded-[8px] text-[11px] font-medium text-white ${
+                                p.role === "host" ? "bg-[#9c3ee6]" : "bg-[#0d6bde]"
+                              }`}
+                            >
+                              {getInitials(p.display_name)}
                             </span>
-                          </span>
-                        </div>
+                            <span className="truncate text-zinc-100">
+                              {p.display_name}
+                              <span className="ml-1 text-zinc-400">
+                                {p.role === "host" && isSelfRow
+                                  ? "(Host, me)"
+                                  : p.role === "host"
+                                    ? "(Host)"
+                                    : isSelfRow
+                                      ? "(me)"
+                                      : ""}
+                              </span>
+                            </span>
+                          </div>
 
-                        <div className="flex shrink-0 items-center gap-1.5">
-                          {rowMuted && (
-                            <svg aria-label="Muted" className="size-3.5 text-zinc-400" viewBox="0 0 24 24" fill="none">
-                              <path d="M12 2.5a3 3 0 0 0-3 3v6.5a3 3 0 0 0 6 0V5.5a3 3 0 0 0-3-3ZM18.5 11v1a6.5 6.5 0 0 1-13 0v-1" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" />
-                              <path d="M4.5 19.5 19.5 4.5" stroke="#ef4444" strokeWidth="2.1" strokeLinecap="round" />
-                            </svg>
-                          )}
-                          {rowVideoOff && (
-                            <svg aria-label="Video off" className="size-3.5 text-zinc-400" viewBox="0 0 24 24" fill="none">
-                              <rect x="2" y="6" width="14" height="12" rx="2.5" stroke="currentColor" strokeWidth="1.9" />
-                              <path d="m16 10 5-3v10l-5-3" stroke="currentColor" strokeWidth="1.9" />
-                              <path d="M4.5 19.5 19.5 4.5" stroke="#ef4444" strokeWidth="2.1" strokeLinecap="round" />
-                            </svg>
-                          )}
-                          {isHost && p.role !== "host" && (
+                          <div className="flex shrink-0 items-center gap-1.5">
+                            {isSelfRow && (isHost || hostSettings.renameSelf) && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setRenameDraft(p.display_name);
+                                  setEditingSelfName((open) => !open);
+                                }}
+                                className="rounded bg-zinc-800 px-1.5 py-0.5 text-[10px] font-medium text-zinc-200 hover:bg-zinc-700"
+                              >
+                                Rename
+                              </button>
+                            )}
+                            {rowMuted && (
+                              <svg aria-label="Muted" className="size-3.5 text-zinc-400" viewBox="0 0 24 24" fill="none">
+                                <path d="M12 2.5a3 3 0 0 0-3 3v6.5a3 3 0 0 0 6 0V5.5a3 3 0 0 0-3-3ZM18.5 11v1a6.5 6.5 0 0 1-13 0v-1" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" />
+                                <path d="M4.5 19.5 19.5 4.5" stroke="#ef4444" strokeWidth="2.1" strokeLinecap="round" />
+                              </svg>
+                            )}
+                            {rowVideoOff && (
+                              <svg aria-label="Video off" className="size-3.5 text-zinc-400" viewBox="0 0 24 24" fill="none">
+                                <rect x="2" y="6" width="14" height="12" rx="2.5" stroke="currentColor" strokeWidth="1.9" />
+                                <path d="m16 10 5-3v10l-5-3" stroke="currentColor" strokeWidth="1.9" />
+                                <path d="M4.5 19.5 19.5 4.5" stroke="#ef4444" strokeWidth="2.1" strokeLinecap="round" />
+                              </svg>
+                            )}
+                            {isHost && p.role !== "host" && (
+                              <button
+                                type="button"
+                                onClick={() => handleRemoveParticipant(p.id)}
+                                className="rounded bg-red-600/20 px-1.5 py-0.5 text-[11px] font-medium text-red-400 hover:bg-red-600/35"
+                              >
+                                Remove
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                        {isSelfRow && editingSelfName && (
+                          <form
+                            onSubmit={(event) => {
+                              event.preventDefault();
+                              void handleRenameSelf(renameDraft);
+                            }}
+                            className="mt-2 flex items-center gap-1.5 pl-9"
+                          >
+                            <input
+                              type="text"
+                              aria-label="New display name"
+                              value={renameDraft}
+                              onChange={(e) => setRenameDraft(e.target.value)}
+                              maxLength={100}
+                              autoFocus
+                              className="min-w-0 flex-1 rounded border border-zinc-700 bg-zinc-950 px-2 py-1 text-xs text-white focus:border-[#0d6bde] focus:outline-none"
+                            />
+                            <button
+                              type="submit"
+                              disabled={renaming}
+                              className="rounded bg-[#0d6bde] px-2 py-1 text-[11px] font-medium text-white hover:bg-[#0b5ed7]"
+                            >
+                              Save
+                            </button>
                             <button
                               type="button"
-                              onClick={() => handleRemoveParticipant(p.id)}
-                              className="rounded bg-red-600/20 px-1.5 py-0.5 text-[11px] font-medium text-red-400 hover:bg-red-600/35"
+                              onClick={() => setEditingSelfName(false)}
+                              className="rounded bg-zinc-800 px-2 py-1 text-[11px] text-zinc-300 hover:bg-zinc-700"
                             >
-                              Remove
+                              Cancel
                             </button>
-                          )}
-                        </div>
+                          </form>
+                        )}
                       </li>
                     );
                   })
@@ -2342,29 +2595,208 @@ function MeetingRoomContent() {
               </div>
             </div>
           ) : sidePanel === "notes" ? (
-            <div className="flex flex-1 flex-col p-4">
-              <textarea
-                value={notesText}
-                onChange={(e) => setNotesText(e.target.value)}
-                placeholder="Write your meeting notes here... (auto-saved)"
-                className="flex-1 resize-none rounded-xl border border-zinc-700 bg-zinc-950 p-3 text-sm text-zinc-100 placeholder-zinc-500 focus:border-[#0B5CFF] focus:outline-none"
-              />
-              <div className="mt-3 flex items-center justify-between">
-                <span className="text-[11px] text-zinc-500">Auto-saved locally</span>
-                <button
-                  type="button"
-                  onClick={handleDownloadNotes}
-                  disabled={!notesText.trim()}
-                  className="rounded-lg bg-[#0B5CFF] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#0047D1] disabled:opacity-50"
-                >
-                  Download .txt
-                </button>
-              </div>
-            </div>
+            (() => {
+              const takeaways = extractMeetingTakeaways(transcript);
+              const handleDownloadSummary = () => {
+                const content = formatTakeawaysText(takeaways, transcript);
+                const blob = new Blob([content], { type: "text/plain;charset=utf-8" });
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement("a");
+                a.href = url;
+                a.download = `meeting-${code}-takeaways.txt`;
+                a.click();
+                URL.revokeObjectURL(url);
+              };
+              const handleInsertTakeaways = () => {
+                const summaryText = formatTakeawaysText(takeaways, []);
+                setNotesText((prev) =>
+                  prev.trim() ? `${prev.trim()}\n\n${summaryText}` : summaryText
+                );
+                setNotesTab("notes");
+              };
+              return (
+                <div className="flex min-h-0 flex-1 flex-col p-3">
+                  <div className="mb-2.5 flex items-center gap-1 rounded-lg bg-zinc-900 p-1 text-xs">
+                    <button
+                      type="button"
+                      onClick={() => setNotesTab("notes")}
+                      className={`flex-1 rounded-md py-1.5 font-medium transition ${
+                        notesTab === "notes"
+                          ? "bg-[#0d6bde] text-white"
+                          : "text-zinc-400 hover:text-zinc-200"
+                      }`}
+                    >
+                      Notes
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setNotesTab("takeaways")}
+                      className={`flex-1 rounded-md py-1.5 font-medium transition ${
+                        notesTab === "takeaways"
+                          ? "bg-[#0d6bde] text-white"
+                          : "text-zinc-400 hover:text-zinc-200"
+                      }`}
+                    >
+                      Takeaways ({transcript.length})
+                    </button>
+                  </div>
+
+                  {notesTab === "notes" ? (
+                    <>
+                      <textarea
+                        value={notesText}
+                        onChange={(e) => setNotesText(e.target.value)}
+                        placeholder="Write your meeting notes here... (auto-saved)"
+                        className="flex-1 resize-none rounded-xl border border-zinc-700 bg-zinc-950 p-3 text-sm text-zinc-100 placeholder-zinc-500 focus:border-[#0B5CFF] focus:outline-none"
+                      />
+                      <div className="mt-3 flex items-center justify-between">
+                        <span className="text-[11px] text-zinc-500">Auto-saved locally</span>
+                        <button
+                          type="button"
+                          onClick={handleDownloadNotes}
+                          disabled={!notesText.trim()}
+                          className="rounded-lg bg-[#0B5CFF] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#0047D1] disabled:opacity-50"
+                        >
+                          Download .txt
+                        </button>
+                      </div>
+                    </>
+                  ) : (
+                    <div className="flex min-h-0 flex-1 flex-col gap-2.5 overflow-hidden text-xs">
+                      <div className="flex items-center justify-between gap-2 rounded-lg border border-zinc-800 bg-zinc-900/70 px-2.5 py-2">
+                        <button
+                          type="button"
+                          onClick={() => setCaptionsOn((c) => !c)}
+                          className={`rounded-md px-2.5 py-1 font-semibold text-white transition ${
+                            captionsOn
+                              ? "bg-emerald-600 hover:bg-emerald-500"
+                              : "bg-[#0d6bde] hover:bg-[#0b5ed7]"
+                          }`}
+                        >
+                          {captionsOn ? "Live Transcript: On" : "Start Live Transcript"}
+                        </button>
+                        <select
+                          aria-label="Transcription language"
+                          value={captionLang}
+                          onChange={(e) =>
+                            setCaptionLang(e.target.value as "en-US" | "hi-IN" | "en-IN")
+                          }
+                          className="rounded border border-zinc-700 bg-zinc-950 px-2 py-1 text-[11px] text-zinc-200 focus:outline-none"
+                        >
+                          <option value="en-US">EN (US)</option>
+                          <option value="hi-IN">HI / Hinglish</option>
+                          <option value="en-IN">EN (India)</option>
+                        </select>
+                      </div>
+
+                      <div className="min-h-0 flex-1 space-y-3 overflow-y-auto pr-1">
+                        {takeaways.decisions.length > 0 && (
+                          <div className="rounded-lg border border-emerald-500/25 bg-emerald-950/20 p-2.5">
+                            <div className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-emerald-400">
+                              Decisions ({takeaways.decisions.length})
+                            </div>
+                            <ul className="space-y-1 text-zinc-200">
+                              {takeaways.decisions.map((d, idx) => (
+                                <li key={`dec-${idx}`}>
+                                  <span className="font-semibold text-emerald-300">{d.owner}:</span>{" "}
+                                  {d.text}
+                                </li>
+                              ))}
+                            </ul>
+                          </div>
+                        )}
+
+                        {takeaways.actions.length > 0 && (
+                          <div className="rounded-lg border border-blue-500/25 bg-blue-950/20 p-2.5">
+                            <div className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-blue-400">
+                              Action Items ({takeaways.actions.length})
+                            </div>
+                            <ul className="space-y-1 text-zinc-200">
+                              {takeaways.actions.map((a, idx) => (
+                                <li key={`act-${idx}`}>
+                                  <span className="font-semibold text-blue-300">{a.owner}:</span>{" "}
+                                  {a.text}
+                                </li>
+                              ))}
+                            </ul>
+                          </div>
+                        )}
+
+                        {takeaways.questions.length > 0 && (
+                          <div className="rounded-lg border border-amber-500/25 bg-amber-950/20 p-2.5">
+                            <div className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-amber-400">
+                              Questions &amp; Blockers ({takeaways.questions.length})
+                            </div>
+                            <ul className="space-y-1 text-zinc-200">
+                              {takeaways.questions.map((q, idx) => (
+                                <li key={`q-${idx}`}>
+                                  <span className="font-semibold text-amber-300">{q.owner}:</span>{" "}
+                                  {q.text}
+                                </li>
+                              ))}
+                            </ul>
+                          </div>
+                        )}
+
+                        <div>
+                          <div className="mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
+                            Live Transcript
+                          </div>
+                          {transcript.length === 0 ? (
+                            <p className="rounded-lg border border-zinc-800 bg-zinc-950/60 p-3 text-zinc-400">
+                              Turn on <strong>Start Live Transcript</strong> (or <strong>More → Show captions</strong>) to capture zero-cost browser speech subtitles and auto-extract Decisions, Action Items, and Questions.
+                            </p>
+                          ) : (
+                            <ul className="space-y-1.5">
+                              {transcript.map((item) => (
+                                <li
+                                  key={item.id}
+                                  className="rounded-lg bg-zinc-900/75 px-2.5 py-1.5 text-zinc-200"
+                                >
+                                  <span className="mr-1.5 text-[10px] text-zinc-500">
+                                    [{item.timestamp}]
+                                  </span>
+                                  <span className="mr-1 font-semibold text-[#60A5FA]">
+                                    {item.sender}:
+                                  </span>
+                                  <span>{item.text}</span>
+                                </li>
+                              ))}
+                            </ul>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="flex items-center justify-between gap-2 border-t border-zinc-800 pt-2">
+                        <button
+                          type="button"
+                          onClick={handleInsertTakeaways}
+                          disabled={transcript.length === 0}
+                          className="rounded-lg bg-zinc-800 px-2.5 py-1.5 font-medium text-zinc-200 hover:bg-zinc-700 disabled:opacity-50"
+                        >
+                          Add to Notes
+                        </button>
+                        <button
+                          type="button"
+                          onClick={handleDownloadSummary}
+                          disabled={transcript.length === 0}
+                          className="rounded-lg bg-[#0B5CFF] px-2.5 py-1.5 font-semibold text-white hover:bg-[#0047D1] disabled:opacity-50"
+                        >
+                          Export Summary
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              );
+            })()
           ) : sidePanel === "host-tools" ? (
             <HostToolsPanel
               settings={hostSettings}
               onToggle={toggleHostSetting}
+              displayName={displayName}
+              onRename={myParticipantId ? handleRenameSelf : undefined}
+              renaming={renaming}
             />
           ) : (
             <div className="flex flex-1 flex-col">
