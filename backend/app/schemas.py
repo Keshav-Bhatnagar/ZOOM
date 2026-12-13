@@ -8,7 +8,6 @@ from app.config import FRONTEND_URL
 class UserOut(BaseModel):
     id: int
     name: str
-    email: str
     avatar_url: Optional[str] = None
     created_at: datetime
 
@@ -66,6 +65,10 @@ class MeetingSchedule(BaseModel):
 
 class MeetingJoin(BaseModel):
     display_name: str = Field(default="Guest", min_length=1, max_length=100)
+
+
+class ParticipantRename(BaseModel):
+    display_name: str = Field(min_length=1, max_length=100)
 
 
 class MeetingOut(BaseModel):

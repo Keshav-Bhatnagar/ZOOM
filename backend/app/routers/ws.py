@@ -1,9 +1,10 @@
 from collections import defaultdict
-from typing import Optional
-from fastapi import APIRouter, Query, WebSocket, WebSocketDisconnect
+from time import time
+from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
 from app.database import SessionLocal
-from app.models import Participant
+from app.models import AccountSession, Meeting, Participant, User
+from app.routers.auth import token_hash
 
 router = APIRouter(tags=["websocket"])
 
@@ -54,17 +55,35 @@ manager = RoomManager()
 async def meeting_websocket(
     websocket: WebSocket,
     code: str,
-    participant_id: Optional[int] = Query(default=None),
 ):
     """Real-time room channel for chat, WebRTC signaling, waiting room, and disconnect cleanup."""
     await manager.connect(code, websocket)
-    tracked_participant_id = participant_id
+    tracked_participant_id = None
+    host_token = ""
     try:
         while True:
             data = await websocket.receive_json()
-            if data.get("type") == "register-participant" and data.get("participantId"):
-                tracked_participant_id = int(data["participantId"])
+            if not isinstance(data, dict):
                 continue
+            kind = data.get("type")
+            if kind == "register-participant":
+                participant_id = data.get("participantId")
+                if type(participant_id) is not int or tracked_participant_id not in (None, participant_id):
+                    continue
+                with SessionLocal() as db:
+                    participant = db.get(Participant, participant_id)
+                    if participant and participant.meeting.meeting_code == code and participant.left_at is None:
+                        token = data.get("accountToken")
+                        token = token if isinstance(token, str) and len(token) <= 128 else ""
+                        if participant.role != "host" or owns_room(db, participant.meeting, token):
+                            tracked_participant_id = participant_id
+                            host_token = token if participant.role == "host" else ""
+                continue
+            if kind in {"host-settings", "meeting-ended", "mute-all", "participant-admitted", "participant-removed"}:
+                with SessionLocal() as db:
+                    host = db.get(Participant, tracked_participant_id) if tracked_participant_id else None
+                    if not host or host.role != "host" or not owns_room(db, host.meeting, host_token):
+                        continue
             if data.get("type") == "chat" and data.get("sender") and data.get("text"):
                 manager.record_chat(code, data)
             await manager.broadcast(code, data)
@@ -80,3 +99,11 @@ async def meeting_websocket(
             finally:
                 db.close()
         await manager.broadcast(code, {"type": "participant-removed"})
+
+
+def owns_room(db, meeting: Meeting, token: str) -> bool:
+    if token:
+        session = db.get(AccountSession, token_hash(token))
+        return bool(session and session.expires_at > int(time()) and session.user_id == meeting.host_id)
+    demo = db.query(User).order_by(User.id).first()
+    return bool(demo and demo.id == meeting.host_id)

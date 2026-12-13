@@ -5,13 +5,15 @@ from sqlalchemy.orm import Session
 from app import crud
 from app.config import RECORDINGS_DIR
 from app.database import get_db
-from app.models import Recording
+from app.models import Participant, Recording, User
+from app.routers.auth import optional_account
 from app.schemas import (
     MeetingCreateInstant,
     MeetingJoin,
     MeetingOut,
     MeetingSchedule,
     ParticipantOut,
+    ParticipantRename,
     RecordingOut,
 )
 
@@ -22,30 +24,39 @@ router = APIRouter(prefix="/api/meetings", tags=["meetings"])
 def create_instant_meeting(
     payload: MeetingCreateInstant,
     db: Session = Depends(get_db),
+    account: User | None = Depends(optional_account),
 ):
     """Create an instant meeting (status='live') and return meeting_code + invite_link."""
-    return crud.create_instant_meeting(db, payload)
+    return crud.create_instant_meeting(db, payload, account)
 
 
 @router.post("/schedule", response_model=MeetingOut, status_code=status.HTTP_201_CREATED)
 def schedule_meeting(
     payload: MeetingSchedule,
     db: Session = Depends(get_db),
+    account: User | None = Depends(optional_account),
 ):
     """Schedule a future meeting with title, description, scheduled_at, and duration_minutes."""
-    return crud.schedule_meeting(db, payload)
+    return crud.schedule_meeting(db, payload, account)
 
 
 @router.get("/upcoming", response_model=list[MeetingOut])
-def get_upcoming_meetings(db: Session = Depends(get_db)):
+def get_upcoming_meetings(db: Session = Depends(get_db), account: User | None = Depends(optional_account)):
     """List scheduled meetings in the future, sorted by scheduled_at ascending."""
-    return crud.list_upcoming_meetings(db)
+    return crud.list_upcoming_meetings(db, account)
 
 
 @router.get("/recent", response_model=list[MeetingOut])
-def get_recent_meetings(db: Session = Depends(get_db)):
+def get_recent_meetings(db: Session = Depends(get_db), account: User | None = Depends(optional_account)):
     """List past (ended) meetings, newest first."""
-    return crud.list_recent_meetings(db)
+    return crud.list_recent_meetings(db, account)
+
+
+@router.post("/personal", response_model=MeetingOut)
+def personal_room(db: Session = Depends(get_db), account: User | None = Depends(optional_account)):
+    if account:
+        return crud.account_personal_room(db, account)
+    return crud.get_meeting_by_code(db, crud.PERSONAL_MEETING_CODE)
 
 
 @router.get("/{code}", response_model=MeetingOut)
@@ -59,9 +70,15 @@ def join_meeting(
     code: str,
     payload: MeetingJoin,
     db: Session = Depends(get_db),
+    account: User | None = Depends(optional_account),
 ):
     """Join a meeting by code and add a participant row."""
-    return crud.join_meeting(db, code, payload.display_name)
+    return crud.join_meeting(db, code, payload.display_name, account)
+
+
+@router.post("/{code}/start", response_model=ParticipantOut)
+def start_meeting(code: str, db: Session = Depends(get_db), account: User | None = Depends(optional_account)):
+    return crud.start_meeting_as_host(db, code, account)
 
 
 @router.get("/{code}/participants", response_model=list[ParticipantOut])
@@ -71,26 +88,45 @@ def get_participants(code: str, db: Session = Depends(get_db)):
 
 
 @router.patch("/{code}/mute-all", response_model=list[ParticipantOut])
-def mute_all(code: str, db: Session = Depends(get_db)):
+def mute_all(code: str, db: Session = Depends(get_db), account: User | None = Depends(optional_account)):
     """Host control: mute all non-host participants."""
+    crud.require_meeting_owner(db, crud.get_meeting_by_code(db, code), account)
     return crud.mute_all_participants(db, code)
 
 
 @router.delete("/{code}/participants/{participant_id}", status_code=status.HTTP_204_NO_CONTENT)
-def remove_participant(code: str, participant_id: int, db: Session = Depends(get_db)):
+def remove_participant(code: str, participant_id: int, db: Session = Depends(get_db), account: User | None = Depends(optional_account)):
     """Host control: remove a participant from the meeting."""
+    crud.require_meeting_owner(db, crud.get_meeting_by_code(db, code), account)
     crud.remove_participant(db, code, participant_id)
 
 
 @router.patch("/{code}/participants/{participant_id}/admit", response_model=ParticipantOut)
-def admit_participant(code: str, participant_id: int, db: Session = Depends(get_db)):
+def admit_participant(code: str, participant_id: int, db: Session = Depends(get_db), account: User | None = Depends(optional_account)):
     """Host control: admit a waiting participant into the meeting."""
+    crud.require_meeting_owner(db, crud.get_meeting_by_code(db, code), account)
     return crud.admit_participant(db, code, participant_id)
 
 
+@router.patch("/{code}/participants/{participant_id}/rename", response_model=ParticipantOut)
+def rename_participant(
+    code: str,
+    participant_id: int,
+    payload: ParticipantRename,
+    db: Session = Depends(get_db),
+    account: User | None = Depends(optional_account),
+):
+    """Update a participant's display_name inside the meeting."""
+    participant = db.get(Participant, participant_id)
+    if participant and participant.role == "host":
+        crud.require_meeting_owner(db, crud.get_meeting_by_code(db, code), account)
+    return crud.rename_participant(db, code, participant_id, payload.display_name)
+
+
 @router.post("/{code}/end", response_model=MeetingOut)
-def end_meeting(code: str, db: Session = Depends(get_db)):
+def end_meeting(code: str, db: Session = Depends(get_db), account: User | None = Depends(optional_account)):
     """Mark a meeting as ended."""
+    crud.require_meeting_owner(db, crud.get_meeting_by_code(db, code), account)
     return crud.end_meeting(db, code)
 
 

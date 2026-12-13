@@ -35,6 +35,22 @@ class User(Base):
     )
 
 
+class AccountCredential(Base):
+    __tablename__ = "account_credentials"
+
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    salt: Mapped[str] = mapped_column(String(32), nullable=False)
+    password_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+
+
+class AccountSession(Base):
+    __tablename__ = "account_sessions"
+
+    token_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    expires_at: Mapped[int] = mapped_column(Integer, nullable=False, index=True)
+
+
 class Meeting(Base):
     """Represents an instant or scheduled Zoom-style meeting."""
 
@@ -77,6 +93,13 @@ class Meeting(Base):
         back_populates="meeting",
         cascade="all, delete-orphan",
     )
+
+
+class AccountPersonalRoom(Base):
+    __tablename__ = "account_personal_rooms"
+
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    meeting_id: Mapped[int] = mapped_column(ForeignKey("meetings.id", ondelete="CASCADE"), unique=True)
 
 
 class Participant(Base):
