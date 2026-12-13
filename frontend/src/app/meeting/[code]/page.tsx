@@ -3,7 +3,7 @@
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { FormEvent, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { HostToolsPanel, type HostSettings } from "@/components/HostToolsPanel";
-import { ScreenShareStage } from "@/components/ScreenShareStage";
+import { AnnotationOp, ScreenShareStage } from "@/components/ScreenShareStage";
 import { WhiteboardModal } from "@/components/WhiteboardModal";
 import { useWebRTC } from "@/lib/useWebRTC";
 import {
@@ -112,12 +112,20 @@ function MeetingRoomContent() {
   const remoteAudioRefs = useRef<Map<string, HTMLAudioElement>>(new Map());
   const [whiteboardOpen, setWhiteboardOpen] = useState(false);
   const [recording, setRecording] = useState(false);
+  const [remoteRecordingBy, setRemoteRecordingBy] = useState<string | null>(null);
+  const [remoteBoardShare, setRemoteBoardShare] = useState<{
+    sharerId: string;
+    sharerName: string;
+  } | null>(null);
   const recorderRef = useRef<MediaRecorder | null>(null);
   const chunksRef = useRef<Blob[]>([]);
   const wsRef = useRef<WebSocket | null>(null);
   const [sharingMode, setSharingMode] = useState<"screen" | "board" | null>(null);
   const [shareAudio, setShareAudio] = useState(true);
   const [sharePrompt, setSharePrompt] = useState(searchParams.get("share") === "1");
+  const [allowParticipantAnnotate, setAllowParticipantAnnotate] = useState(false);
+  const annotateSenderIdRef = useRef<string>("");
+  const remoteAnnotateHandlerRef = useRef<((op: AnnotationOp) => void) | null>(null);
   const { remoteStreams, handleSignal, announceReady, sendBye, reconnectMedia } = useWebRTC(
     wsRef,
     screenStream ?? camera.stream,
@@ -132,17 +140,62 @@ function MeetingRoomContent() {
   const announceReadyRef = useRef(announceReady);
   const myParticipantIdRef = useRef<number | undefined>(undefined);
   const isWaitingGuestRef = useRef(isWaitingGuestValue);
+  const isHostRef = useRef(isHostValue);
+  const micForceDisableRef = useRef(microphone.forceDisable);
+  const camForceDisableRef = useRef(camera.forceDisable);
+  const sendByeRef = useRef(sendBye);
 
   const myParticipantId = participants.find(
     (p) => p.display_name.toLowerCase() === (displayName || "").toLowerCase()
   )?.id;
 
   useEffect(() => {
+    if (!annotateSenderIdRef.current) {
+      annotateSenderIdRef.current =
+        typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+          ? crypto.randomUUID()
+          : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+    }
+  }, []);
+
+  const registerRemoteAnnotateHandler = useCallback(
+    (handler: ((op: AnnotationOp) => void) | null) => {
+      remoteAnnotateHandlerRef.current = handler;
+    },
+    []
+  );
+
+  const emitAnnotationOp = useCallback((op: AnnotationOp) => {
+    if (wsRef.current?.readyState === WebSocket.OPEN) {
+      wsRef.current.send(
+        JSON.stringify({
+          type: "annotate-op",
+          senderId: annotateSenderIdRef.current,
+          op,
+        })
+      );
+    }
+  }, []);
+
+  useEffect(() => {
     handleSignalRef.current = handleSignal;
     announceReadyRef.current = announceReady;
     myParticipantIdRef.current = myParticipantId;
     isWaitingGuestRef.current = isWaitingGuestValue;
-  }, [handleSignal, announceReady, myParticipantId, isWaitingGuestValue]);
+    isHostRef.current = isHostValue;
+    micForceDisableRef.current = microphone.forceDisable;
+    camForceDisableRef.current = camera.forceDisable;
+    sendByeRef.current = sendBye;
+  }, [
+    handleSignal,
+    announceReady,
+    myParticipantId,
+    isWaitingGuestValue,
+    isHostValue,
+    microphone.forceDisable,
+    camera.forceDisable,
+    sendBye,
+  ]);
   const [endConfirmOpen, setEndConfirmOpen] = useState(false);
   const [activePopover, setActivePopover] = useState<
     | "info"
@@ -163,6 +216,7 @@ function MeetingRoomContent() {
     id: number;
     emoji: string;
     label: string;
+    sender?: string;
   } | null>(null);
   const [hostSettings, setHostSettings] = useState({
     waitingRoom: true,
@@ -179,9 +233,63 @@ function MeetingRoomContent() {
   const [toast, setToast] = useState("");
   const [error, setError] = useState("");
 
+  const toggleParticipantAnnotate = useCallback(() => {
+    const next = !allowParticipantAnnotate;
+    setAllowParticipantAnnotate(next);
+    if (wsRef.current?.readyState === WebSocket.OPEN) {
+      wsRef.current.send(
+        JSON.stringify({ type: "annotate-permission", allow: next })
+      );
+    }
+    setToast(
+      next
+        ? "Participants can now annotate on your screen"
+        : "Participant annotation disabled"
+    );
+    setTimeout(() => setToast(""), 2500);
+  }, [allowParticipantAnnotate, setToast]);
+
   const cameraSelection = { value: cameraId, onChange: setCameraId };
   const microphoneSelection = { value: microphoneId, onChange: setMicrophoneId };
   const speakerSelection = { value: speakerId, onChange: setSpeakerId };
+
+  const toggleHostSetting = useCallback(
+    (key: keyof HostSettings) => {
+      const next: HostSettings = { ...hostSettings, [key]: !hostSettings[key] };
+      setHostSettings(next);
+      if (wsRef.current?.readyState === WebSocket.OPEN) {
+        wsRef.current.send(
+          JSON.stringify({ type: "host-settings", settings: next })
+        );
+      }
+      if (key === "unmuteSelf" && !next.unmuteSelf) {
+        setToast("Participants can no longer unmute themselves");
+        setTimeout(() => setToast(""), 2500);
+      } else if (key === "startVideo" && !next.startVideo) {
+        setToast("Participant video disabled by host");
+        setTimeout(() => setToast(""), 2500);
+      }
+    },
+    [hostSettings, setToast]
+  );
+
+  const handleToggleMic = useCallback(() => {
+    if (!isHost && !micOn && !hostSettings.unmuteSelf) {
+      setToast("Host disabled unmuting");
+      setTimeout(() => setToast(""), 2500);
+      return;
+    }
+    microphone.toggle();
+  }, [hostSettings.unmuteSelf, isHost, micOn, microphone, setToast]);
+
+  const handleToggleCam = useCallback(() => {
+    if (!isHost && !camOn && !hostSettings.startVideo) {
+      setToast("Host disabled starting video");
+      setTimeout(() => setToast(""), 2500);
+      return;
+    }
+    camera.toggle();
+  }, [camOn, camera, hostSettings.startVideo, isHost, setToast]);
 
   function openSettings(section: SettingsSection) {
     setActivePopover(null);
@@ -392,10 +500,87 @@ function MeetingRoomContent() {
         } else if (msg.type === "meeting-ended") {
           router.push("/");
         } else if (
+          msg.type === "annotate-op" &&
+          msg.op &&
+          msg.senderId !== annotateSenderIdRef.current
+        ) {
+          remoteAnnotateHandlerRef.current?.(msg.op as AnnotationOp);
+        } else if (
+          msg.type === "annotate-permission" &&
+          typeof msg.allow === "boolean"
+        ) {
+          setAllowParticipantAnnotate(msg.allow);
+        } else if (msg.type === "host-settings" && msg.settings) {
+          if (!isHostRef.current) {
+            const incoming = msg.settings as HostSettings;
+            setHostSettings(incoming);
+            if (!incoming.unmuteSelf) {
+              micForceDisableRef.current();
+            }
+            if (!incoming.startVideo) {
+              camForceDisableRef.current();
+            }
+          }
+        } else if (
+          msg.type === "reaction" &&
+          msg.senderId !== annotateSenderIdRef.current &&
+          msg.emoji
+        ) {
+          setActiveReaction({
+            id: Date.now(),
+            emoji: String(msg.emoji),
+            label: String(msg.label || "Reaction"),
+            sender: typeof msg.sender === "string" ? msg.sender : undefined,
+          });
+        } else if (
+          msg.type === "recording-state" &&
+          msg.senderId !== annotateSenderIdRef.current
+        ) {
+          const recorderName = typeof msg.by === "string" && msg.by ? msg.by : "Host";
+          setRemoteRecordingBy(msg.active ? recorderName : null);
+          setToast(
+            msg.active
+              ? `${recorderName} started recording this meeting`
+              : `${recorderName} stopped recording`
+          );
+          setTimeout(() => setToast(""), 4000);
+        } else if (
+          msg.type === "whiteboard-state" &&
+          msg.sharerId !== annotateSenderIdRef.current
+        ) {
+          setRemoteBoardShare(
+            msg.active
+              ? {
+                  sharerId: String(msg.sharerId || ""),
+                  sharerName: String(msg.sharerName || "Participant"),
+                }
+              : null
+          );
+        } else if (msg.type === "ask-all-unmute") {
+          if (!isHostRef.current) {
+            setToast("Host is asking you to unmute your microphone");
+            setTimeout(() => setToast(""), 3500);
+          }
+        } else if (msg.type === "mute-all") {
+          if (!isHostRef.current) {
+            micForceDisableRef.current();
+            setToast("Host muted all participants");
+            setTimeout(() => setToast(""), 2500);
+          }
+          getParticipants(code).then(setParticipants).catch(() => {});
+        } else if (msg.type === "participant-removed") {
+          if (
+            typeof msg.participantId === "number" &&
+            msg.participantId === myParticipantIdRef.current
+          ) {
+            sendByeRef.current();
+            router.push("/");
+            return;
+          }
+          getParticipants(code).then(setParticipants).catch(() => {});
+        } else if (
           msg.type === "participant-admitted" ||
-          msg.type === "participant-removed" ||
-          msg.type === "participant-joined" ||
-          msg.type === "mute-all"
+          msg.type === "participant-joined"
         ) {
           getParticipants(code).then(setParticipants).catch(() => {});
         }
@@ -469,6 +654,52 @@ function MeetingRoomContent() {
     return () => clearInterval(interval);
   }, [joined]);
 
+  useEffect(() => {
+    if (!joined || (!screenStream && sharingMode !== "board")) return;
+    if (wsRef.current?.readyState === WebSocket.OPEN) {
+      wsRef.current.send(
+        JSON.stringify({
+          type: "annotate-permission",
+          allow: allowParticipantAnnotate,
+        })
+      );
+    }
+  }, [allowParticipantAnnotate, joined, remoteStreams.length, screenStream, sharingMode]);
+
+  useEffect(() => {
+    if (!joined || !isHost) return;
+    if (wsRef.current?.readyState === WebSocket.OPEN) {
+      wsRef.current.send(
+        JSON.stringify({ type: "host-settings", settings: hostSettings })
+      );
+    }
+  }, [hostSettings, isHost, joined, participants.length, remoteStreams.length]);
+
+  useEffect(() => {
+    if (!joined) return;
+    if (wsRef.current?.readyState !== WebSocket.OPEN) return;
+    if (sharingMode === "board") {
+      wsRef.current.send(
+        JSON.stringify({
+          type: "whiteboard-state",
+          active: true,
+          sharerId: annotateSenderIdRef.current,
+          sharerName: displayName || "Host",
+        })
+      );
+    }
+    if (recording) {
+      wsRef.current.send(
+        JSON.stringify({
+          type: "recording-state",
+          active: true,
+          by: displayName || "Host",
+          senderId: annotateSenderIdRef.current,
+        })
+      );
+    }
+  }, [displayName, joined, participants.length, recording, remoteStreams.length, sharingMode]);
+
   const stopScreenShare = useCallback((showNotice = true) => {
     const activeStream = screenStreamRef.current;
     if (activeStream) {
@@ -481,6 +712,19 @@ function MeetingRoomContent() {
     setScreenStream(null);
     setSharingScreen(false);
     setSharingMode(null);
+    setAllowParticipantAnnotate(false);
+    if (wsRef.current?.readyState === WebSocket.OPEN) {
+      wsRef.current.send(
+        JSON.stringify({ type: "annotate-permission", allow: false })
+      );
+      wsRef.current.send(
+        JSON.stringify({
+          type: "whiteboard-state",
+          active: false,
+          sharerId: annotateSenderIdRef.current,
+        })
+      );
+    }
     if (showNotice) {
       setToast("Screen sharing stopped");
       setTimeout(() => setToast(""), 2000);
@@ -490,7 +734,7 @@ function MeetingRoomContent() {
     } catch {
       // Browser may restrict programmatic tab focus in some contexts
     }
-  }, []);
+  }, [setToast]);
 
   useEffect(() => {
     return () => {
@@ -540,12 +784,32 @@ function MeetingRoomContent() {
     stopScreenShare(false);
     setSharingMode("board");
     setSharingScreen(true);
+    if (wsRef.current?.readyState === WebSocket.OPEN) {
+      wsRef.current.send(
+        JSON.stringify({
+          type: "whiteboard-state",
+          active: true,
+          sharerId: annotateSenderIdRef.current,
+          sharerName: displayName || "Host",
+        })
+      );
+    }
   };
 
   const toggleRecording = () => {
     if (recording) {
       recorderRef.current?.stop();
       setRecording(false);
+      if (wsRef.current?.readyState === WebSocket.OPEN) {
+        wsRef.current.send(
+          JSON.stringify({
+            type: "recording-state",
+            active: false,
+            by: displayName || "Host",
+            senderId: annotateSenderIdRef.current,
+          })
+        );
+      }
       return;
     }
 
@@ -585,6 +849,16 @@ function MeetingRoomContent() {
       recorder.start();
       recorderRef.current = recorder;
       setRecording(true);
+      if (wsRef.current?.readyState === WebSocket.OPEN) {
+        wsRef.current.send(
+          JSON.stringify({
+            type: "recording-state",
+            active: true,
+            by: displayName || "Host",
+            senderId: annotateSenderIdRef.current,
+          })
+        );
+      }
     } catch {
       setToast("Recording not supported in this browser");
       setTimeout(() => setToast(""), 2500);
@@ -646,6 +920,11 @@ function MeetingRoomContent() {
 
   const handleSendChat = (e: FormEvent) => {
     e.preventDefault();
+    if (!isHost && !hostSettings.chat) {
+      setToast("Chat disabled by host");
+      setTimeout(() => setToast(""), 2000);
+      return;
+    }
     if (!chatInput.trim()) return;
     const text = chatInput.trim();
     const sender = displayName || "You";
@@ -661,6 +940,9 @@ function MeetingRoomContent() {
     try {
       const updated = await muteAllParticipants(code);
       setParticipants(updated);
+      if (wsRef.current?.readyState === WebSocket.OPEN) {
+        wsRef.current.send(JSON.stringify({ type: "mute-all" }));
+      }
       setToast("All participants muted");
       setTimeout(() => setToast(""), 2000);
     } catch (err) {
@@ -688,6 +970,11 @@ function MeetingRoomContent() {
     try {
       await removeParticipant(code, participantId);
       setParticipants((prev) => prev.filter((p) => p.id !== participantId));
+      if (wsRef.current?.readyState === WebSocket.OPEN) {
+        wsRef.current.send(
+          JSON.stringify({ type: "participant-removed", participantId })
+        );
+      }
     } catch (err) {
       setToast(err instanceof Error ? err.message : "Could not remove participant");
       setTimeout(() => setToast(""), 2000);
@@ -810,14 +1097,21 @@ function MeetingRoomContent() {
   );
 
   const reaction = activeReaction && (
-    <span
+    <div
       key={activeReaction.id}
-      className={`flex size-20 items-center justify-center rounded-full bg-black/55 text-5xl shadow-xl ${preferences.animateReactions ? "motion-safe:animate-[meeting-reaction-rise_var(--reaction-duration)_ease-out_both]" : ""}`}
+      className={`flex flex-col items-center gap-1 ${preferences.animateReactions ? "motion-safe:animate-[meeting-reaction-rise_var(--reaction-duration)_ease-out_both]" : ""}`}
       style={{ "--reaction-duration": `${reactionDurationMs}ms` } as React.CSSProperties}
     >
-      <span aria-hidden="true">{activeReaction.emoji}</span>
-      <span className="sr-only">{activeReaction.label} reaction</span>
-    </span>
+      <span className="flex size-20 items-center justify-center rounded-full bg-black/60 text-5xl shadow-xl">
+        <span aria-hidden="true">{activeReaction.emoji}</span>
+        <span className="sr-only">{activeReaction.label} reaction</span>
+      </span>
+      {activeReaction.sender && (
+        <span className="rounded-full bg-black/75 px-2.5 py-0.5 text-[11px] font-medium text-white shadow">
+          {activeReaction.sender}
+        </span>
+      )}
+    </div>
   );
 
   return (
@@ -877,6 +1171,20 @@ function MeetingRoomContent() {
             >
               Enable Audio
             </button>
+          )}
+          {(recording || remoteRecordingBy) && (
+            <span
+              role="status"
+              title={
+                recording
+                  ? "You are recording this meeting"
+                  : `${remoteRecordingBy} is recording this meeting`
+              }
+              className="flex items-center gap-1.5 rounded-md bg-red-600/20 px-2 py-0.5 text-[11px] font-semibold text-red-400"
+            >
+              <span className="size-2 animate-pulse rounded-full bg-red-500" aria-hidden="true" />
+              <span>REC</span>
+            </span>
           )}
           {hostSettings.lockMeeting && (
             <span className="rounded-md bg-amber-500/20 px-2 py-0.5 text-[11px] font-medium text-amber-300">
@@ -1053,7 +1361,7 @@ function MeetingRoomContent() {
         </div>
       )}
 
-      {!(screenStream || sharingMode === "board" || activeRemoteShare) &&
+      {!(screenStream || sharingMode === "board" || activeRemoteShare || remoteBoardShare) &&
         (statusBanner || !micOn || (mediaReady && !microphone.stream)) && (
         <div className="pointer-events-none fixed top-24 left-1/2 z-40 -translate-x-1/2 rounded-xl bg-black/80 px-4 py-2 text-xs font-medium text-white shadow-lg">
           {microphone.failure || statusBanner || (micOn ? "Waiting for browser microphone access…" : "Your mic is muted.")}
@@ -1106,6 +1414,10 @@ function MeetingRoomContent() {
               screenStream={screenStream}
               mode={sharingMode ?? "screen"}
               defaultAnnotateOpen={sharingMode === "board"}
+              allowParticipantAnnotate={allowParticipantAnnotate}
+              onToggleParticipantAnnotate={toggleParticipantAnnotate}
+              onAnnotationOp={emitAnnotationOp}
+              registerRemoteAnnotateHandler={registerRemoteAnnotateHandler}
               onStopShare={() => stopScreenShare()}
             />
 
@@ -1165,25 +1477,15 @@ function MeetingRoomContent() {
               </div>
             )}
           </div>
-        ) : activeRemoteShare ? (
-          <div className="relative flex min-h-0 min-w-0 flex-1 items-center justify-center overflow-hidden bg-[#0b0d10]">
-            {/* Top Centered Zoom Viewer Banner */}
-            <div className="absolute top-2.5 left-1/2 z-30 flex -translate-x-1/2 items-center gap-2 rounded-lg border border-zinc-700/80 bg-[#181b20]/95 px-3 py-1 text-xs font-medium text-zinc-100 shadow-xl">
-              <span className="size-2 rounded-full bg-emerald-400" aria-hidden="true" />
-              <span>You are viewing {activeRemoteShare.name}&apos;s screen</span>
-            </div>
-
-            <video
-              autoPlay
-              playsInline
-              muted
-              ref={(el) => {
-                if (el && el.srcObject !== activeRemoteShare.stream) {
-                  el.srcObject = activeRemoteShare.stream;
-                  el.play().catch(() => {});
-                }
-              }}
-              className="h-full max-h-full w-full max-w-full object-contain"
+        ) : activeRemoteShare || remoteBoardShare ? (
+          <div className="relative flex min-h-0 min-w-0 flex-1 overflow-hidden bg-[#0b0d10]">
+            <ScreenShareStage
+              screenStream={activeRemoteShare ? activeRemoteShare.stream : null}
+              mode={activeRemoteShare ? "screen" : "board"}
+              viewerName={activeRemoteShare ? activeRemoteShare.name : remoteBoardShare!.sharerName}
+              canAnnotate={allowParticipantAnnotate}
+              onAnnotationOp={emitAnnotationOp}
+              registerRemoteAnnotateHandler={registerRemoteAnnotateHandler}
             />
 
             {/* Floating Bottom-Right Compact Participant PiP Strip */}
@@ -1209,7 +1511,7 @@ function MeetingRoomContent() {
                 {remoteStreams
                   .filter(
                     ({ peerId, name }) =>
-                      peerId !== activeRemoteShare.peerId &&
+                      peerId !== activeRemoteShare?.peerId &&
                       admittedParticipants.some(
                         (p) => p.display_name.toLowerCase() === name.toLowerCase()
                       )
@@ -1433,7 +1735,7 @@ function MeetingRoomContent() {
             optionsLabel="Audio options"
             enabled={micOn}
             open={activePopover === "audio"}
-            onToggle={microphone.toggle}
+            onToggle={handleToggleMic}
             onMenu={() => setActivePopover((current) => current === "audio" ? null : "audio")}
             icon={
               <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none">
@@ -1463,7 +1765,7 @@ function MeetingRoomContent() {
             optionsLabel="Video options"
             enabled={camOn}
             open={activePopover === "video"}
-            onToggle={camera.toggle}
+            onToggle={handleToggleCam}
             onMenu={() => setActivePopover((current) => current === "video" ? null : "video")}
             icon={
               <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none">
@@ -1572,11 +1874,24 @@ function MeetingRoomContent() {
                     type="button"
                     aria-label={label}
                     onClick={() => {
+                      const nextEmoji = reactionEmoji(emoji);
                       setActiveReaction((previous) => ({
                         id: (previous?.id ?? 0) + 1,
-                        emoji: reactionEmoji(emoji),
+                        emoji: nextEmoji,
                         label,
+                        sender: displayName || "You",
                       }));
+                      if (wsRef.current?.readyState === WebSocket.OPEN) {
+                        wsRef.current.send(
+                          JSON.stringify({
+                            type: "reaction",
+                            senderId: annotateSenderIdRef.current,
+                            sender: displayName || "You",
+                            emoji: nextEmoji,
+                            label,
+                          })
+                        );
+                      }
                       setActivePopover(null);
                     }}
                     className="grid size-9 place-items-center rounded-lg text-lg hover:bg-zinc-800 focus-visible:outline-2 focus-visible:outline-blue-400 motion-safe:transition-transform motion-safe:hover:scale-110"
@@ -1719,10 +2034,7 @@ function MeetingRoomContent() {
                 </button>
                 <button
                   type="button"
-                  onClick={() => {
-                    setWhiteboardOpen(true);
-                    setActivePopover(null);
-                  }}
+                  onClick={startBoardShare}
                   className="whitespace-nowrap rounded-lg p-2 hover:bg-zinc-800"
                 >
                   Whiteboards
@@ -1947,6 +2259,9 @@ function MeetingRoomContent() {
                     <button
                       type="button"
                       onClick={() => {
+                        if (wsRef.current?.readyState === WebSocket.OPEN) {
+                          wsRef.current.send(JSON.stringify({ type: "ask-all-unmute" }));
+                        }
                         setToast("Asked all participants to unmute");
                         setTimeout(() => setToast(""), 2000);
                         setActivePopover(null);
@@ -1958,14 +2273,12 @@ function MeetingRoomContent() {
                     <button
                       type="button"
                       onClick={() => {
-                        setHostSettings((prev) => ({ ...prev, unmuteSelf: !prev.unmuteSelf }));
-                        setToast(hostSettings.unmuteSelf ? "Muted all upon entry" : "Participants allowed to unmute");
-                        setTimeout(() => setToast(""), 2000);
+                        toggleHostSetting("unmuteSelf");
                         setActivePopover(null);
                       }}
                       className="block w-full px-3.5 py-1.5 text-left hover:bg-white/10"
                     >
-                      Mute all upon entry
+                      {hostSettings.unmuteSelf ? "Mute all upon entry (On)" : "Allow participants to unmute"}
                     </button>
                     <button
                       type="button"
@@ -2040,9 +2353,7 @@ function MeetingRoomContent() {
           ) : sidePanel === "host-tools" ? (
             <HostToolsPanel
               settings={hostSettings}
-              onToggle={(key: keyof HostSettings) =>
-                setHostSettings((s) => ({ ...s, [key]: !s[key] }))
-              }
+              onToggle={toggleHostSetting}
             />
           ) : (
             <div className="flex flex-1 flex-col">
@@ -2072,9 +2383,9 @@ function MeetingRoomContent() {
                   name="message"
                   type="text"
                   aria-label="In-meeting chat message"
-                  disabled={!hostSettings.chat}
+                  disabled={!isHost && !hostSettings.chat}
                   placeholder={
-                    hostSettings.chat
+                    isHost || hostSettings.chat
                       ? "Type a message..."
                       : "Chat disabled by host"
                   }
@@ -2084,7 +2395,7 @@ function MeetingRoomContent() {
                 />
                 <button
                   type="submit"
-                  disabled={!hostSettings.chat}
+                  disabled={!isHost && !hostSettings.chat}
                   className="rounded-lg bg-[#0B5CFF] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#0047D1] disabled:opacity-50"
                 >
                   Send
