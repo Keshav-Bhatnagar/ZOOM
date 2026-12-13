@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { formatMeetingCode } from "@/lib/api";
+import { formatMeetingCode, hostMeetingPath } from "@/lib/api";
 import { Meeting } from "@/types/meeting";
 
 export function MeetingCard({ meeting }: { meeting: Meeting }) {
@@ -73,7 +73,7 @@ export function MeetingCard({ meeting }: { meeting: Meeting }) {
       <div className="flex shrink-0 items-center gap-2">
         {meeting.status !== "ended" ? (
           <Link
-            href={`/meeting/${meeting.meeting_code}?name=${encodeURIComponent("Alex Johnson")}`}
+            href={hostMeetingPath(meeting.meeting_code)}
             className="inline-flex min-h-8 items-center whitespace-nowrap rounded-lg bg-[#0B5CFF] px-3.5 py-1 text-xs font-semibold text-white transition-colors hover:bg-[#0047D1]"
           >
             {meeting.status === "live" ? "Join" : "Start"}

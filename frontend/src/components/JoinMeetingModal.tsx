@@ -4,10 +4,12 @@ import { useRouter } from "next/navigation";
 import { FormEvent, useEffect, useState } from "react";
 import {
   formatMeetingCode,
+  getAccountToken,
+  getCurrentAccount,
   getMeeting,
   getRecentMeetings,
   getUpcomingMeetings,
-  joinMeeting,
+  type Account,
 } from "@/lib/api";
 import type { Meeting } from "@/types/meeting";
 
@@ -29,7 +31,8 @@ export function JoinMeetingModal({
 }) {
   const router = useRouter();
   const [rawInput, setRawInput] = useState("");
-  const [displayName, setDisplayName] = useState("Alex Johnson");
+  const [displayName, setDisplayName] = useState("");
+  const [account, setAccount] = useState<Account | null | undefined>(undefined);
   const [muteAudio, setMuteAudio] = useState(false);
   const [turnOffVideo, setTurnOffVideo] = useState(false);
   const [showOptions, setShowOptions] = useState(false);
@@ -37,6 +40,21 @@ export function JoinMeetingModal({
   const [historyMeetings, setHistoryMeetings] = useState<Meeting[]>([]);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
+
+  useEffect(() => {
+    if (!open) return;
+    let active = true;
+    const current = getAccountToken() ? getCurrentAccount() : Promise.resolve(null);
+    current.then((profile) => {
+      if (active) setAccount(profile);
+    }).catch((error) => {
+      if (active) {
+        setAccount(null);
+        setError(error instanceof Error ? error.message : "Couldn’t load your profile.");
+      }
+    });
+    return () => { active = false; };
+  }, [open]);
 
   useEffect(() => {
     if (!open) return;
@@ -71,10 +89,11 @@ export function JoinMeetingModal({
 
   if (!open) return null;
 
-  const canJoin = rawInput.trim().length > 0 && !submitting;
+  const canJoin = rawInput.trim().length > 0 && (Boolean(account) || displayName.trim().length > 0) && !submitting && account !== undefined;
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
+    if (!canJoin) return;
     setError("");
 
     const code = parseMeetingCode(rawInput);
@@ -83,11 +102,11 @@ export function JoinMeetingModal({
       return;
     }
 
-    const name = displayName.trim() || "Guest";
+    const name = account?.name ?? displayName.trim();
     setSubmitting(true);
     try {
-      await getMeeting(code);
-      await joinMeeting(code, name);
+      const meeting = await getMeeting(code);
+      if (meeting.status === "ended") throw new Error("This meeting has already ended.");
       onClose();
       const query = new URLSearchParams({ name });
       if (muteAudio) query.set("mute", "1");
@@ -202,12 +221,13 @@ export function JoinMeetingModal({
             )}
           </div>
 
-          {showOptions && (
-            <div className="mt-3.5 space-y-2.5 rounded-xl border border-[#e5e8ec] bg-[#fafbfd] p-3">
+          {account ? (
+            <p className="mt-3.5 text-xs text-slate-600">Joining as <strong className="text-slate-900">{account.name}</strong></p>
+          ) : account === null && (
               <div>
                 <label
                   htmlFor="join-display-name"
-                  className="mb-1 block text-xs font-medium text-[#555b62]"
+                  className="mt-3.5 mb-1 block text-xs font-medium text-[#555b62]"
                 >
                   Your name
                 </label>
@@ -216,11 +236,16 @@ export function JoinMeetingModal({
                   name="displayName"
                   type="text"
                   required
+                  maxLength={100}
                   value={displayName}
                   onChange={(e) => setDisplayName(e.target.value)}
                   className="h-8 w-full rounded-lg border border-[#d1d5db] bg-white px-2.5 text-xs text-[#222325] focus:border-[#0d6bde] focus:outline-none"
                 />
               </div>
+          )}
+
+          {showOptions && (
+            <div className="mt-3.5 space-y-2.5 rounded-xl border border-[#e5e8ec] bg-[#fafbfd] p-3">
               <label className="flex cursor-pointer items-center gap-2 text-xs text-[#222325]">
                 <input
                   type="checkbox"

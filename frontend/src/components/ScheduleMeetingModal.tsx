@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { FormEvent, useEffect, useRef, useState } from "react";
-import { formatMeetingCode, scheduleMeeting } from "@/lib/api";
+import { formatMeetingCode, hostMeetingPath, scheduleMeeting } from "@/lib/api";
 import type { Meeting } from "@/types/meeting";
 
 const DEFAULT_HOST_NAME = "Alex Johnson";
@@ -384,7 +384,7 @@ export function ScheduleMeetingForm({
 
         <div className="mt-5 flex items-center justify-end gap-2.5">
           <Link
-            href={`/meeting/${created.meeting_code}?name=${encodeURIComponent(DEFAULT_HOST_NAME)}`}
+            href={hostMeetingPath(created.meeting_code)}
             onClick={onClose}
             className="inline-flex h-8 items-center rounded-lg bg-[#f1f4f6] px-3.5 text-[13px] font-medium text-[#0d6bde] hover:bg-[#e5eaef]"
           >

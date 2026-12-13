@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { ScheduleMeetingModal } from "@/components/ScheduleMeetingModal";
 import { WorkspacePanel } from "@/components/WorkspacePanel";
-import { getRecentMeetings, getUpcomingMeetings } from "@/lib/api";
+import { getRecentMeetings, getUpcomingMeetings, hostMeetingPath } from "@/lib/api";
 import type { Meeting } from "@/types/meeting";
 
 const monthYearLabel = new Intl.DateTimeFormat(undefined, {
@@ -582,7 +582,7 @@ export default function CalendarPage() {
                         <p className="truncate font-semibold">{meeting.title}</p>
                       ) : (
                         <Link
-                          href={`/meeting/${meeting.meeting_code}?name=${encodeURIComponent("Alex Johnson")}`}
+                          href={hostMeetingPath(meeting.meeting_code)}
                           className="block truncate font-semibold text-[#0B5CFF] hover:underline"
                         >
                           {meeting.title}

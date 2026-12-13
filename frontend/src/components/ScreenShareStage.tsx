@@ -62,6 +62,7 @@ export function ScreenShareStage({
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const stageRef = useRef<HTMLDivElement | null>(null);
+  const surfaceRef = useRef<HTMLDivElement | null>(null);
 
   const [annotateOpen, setAnnotateOpen] = useState(defaultAnnotateOpen);
   const effectiveAnnotateOpen = canAnnotate && annotateOpen;
@@ -92,39 +93,32 @@ export function ScreenShareStage({
     }
   }, [screenStream]);
 
-  const syncCanvasSize = useCallback(() => {
-    const canvas = canvasRef.current;
+  const positionAnnotationSurface = useCallback(() => {
     const container = stageRef.current;
-    if (!canvas || !container) return;
+    const surface = surfaceRef.current;
+    if (!surface || !container) return;
     const rect = container.getBoundingClientRect();
-    const targetW = Math.max(1, Math.floor(rect.width));
-    const targetH = Math.max(1, Math.floor(rect.height));
-    if (canvas.width !== targetW || canvas.height !== targetH) {
-      const ctx = canvas.getContext("2d", { willReadFrequently: true });
-      const prev =
-        ctx && canvas.width > 0 && canvas.height > 0
-          ? ctx.getImageData(0, 0, canvas.width, canvas.height)
-          : null;
-      canvas.width = targetW;
-      canvas.height = targetH;
-      if (ctx && prev) ctx.putImageData(prev, 0, 0);
-    }
+    const video = videoRef.current;
+    const aspect = video?.videoWidth && video.videoHeight
+      ? video.videoWidth / video.videoHeight
+      : null;
+    surface.style.width = `${aspect ? Math.min(rect.width, rect.height * aspect) : rect.width}px`;
+    surface.style.height = `${aspect ? Math.min(rect.height, rect.width / aspect) : rect.height}px`;
   }, []);
 
   useEffect(() => {
     const container = stageRef.current;
     if (!container) return;
-    syncCanvasSize();
-    const observer = new ResizeObserver(() => {
-      syncCanvasSize();
-    });
+    const video = videoRef.current;
+    positionAnnotationSurface();
+    const observer = new ResizeObserver(positionAnnotationSurface);
     observer.observe(container);
-    window.addEventListener("resize", syncCanvasSize);
+    video?.addEventListener("resize", positionAnnotationSurface);
     return () => {
       observer.disconnect();
-      window.removeEventListener("resize", syncCanvasSize);
+      video?.removeEventListener("resize", positionAnnotationSurface);
     };
-  }, [syncCanvasSize]);
+  }, [positionAnnotationSurface, screenStream]);
 
   const pushHistorySnapshot = () => {
     const canvas = canvasRef.current;
@@ -168,27 +162,17 @@ export function ScreenShareStage({
     if (!overlay || overlay.width === 0 || overlay.height === 0) return;
 
     const exportCanvas = document.createElement("canvas");
-    exportCanvas.width = overlay.width;
-    exportCanvas.height = overlay.height;
+    exportCanvas.width = video?.videoWidth || overlay.width;
+    exportCanvas.height = video?.videoHeight || overlay.height;
     const ctx = exportCanvas.getContext("2d");
     if (!ctx) return;
 
     ctx.fillStyle = "#0b0d10";
     ctx.fillRect(0, 0, exportCanvas.width, exportCanvas.height);
 
-    if (video && video.videoWidth > 0 && video.videoHeight > 0) {
-      const scale = Math.min(
-        exportCanvas.width / video.videoWidth,
-        exportCanvas.height / video.videoHeight
-      );
-      const drawW = video.videoWidth * scale;
-      const drawH = video.videoHeight * scale;
-      const offsetX = (exportCanvas.width - drawW) / 2;
-      const offsetY = (exportCanvas.height - drawH) / 2;
-      ctx.drawImage(video, offsetX, offsetY, drawW, drawH);
-    }
+    if (video && video.readyState >= 2) ctx.drawImage(video, 0, 0, exportCanvas.width, exportCanvas.height);
 
-    ctx.drawImage(overlay, 0, 0);
+    ctx.drawImage(overlay, 0, 0, exportCanvas.width, exportCanvas.height);
     const link = document.createElement("a");
     link.download = `zoom-annotation-${Date.now()}.png`;
     link.href = exportCanvas.toDataURL("image/png");
@@ -257,7 +241,6 @@ export function ScreenShareStage({
   useEffect(() => {
     if (!registerRemoteAnnotateHandler) return;
     const applyRemoteOp = (op: AnnotationOp) => {
-      syncCanvasSize();
       const canvas = canvasRef.current;
       const ctx = canvas?.getContext("2d", { willReadFrequently: true });
       if (!canvas || !ctx || canvas.width === 0 || canvas.height === 0) return;
@@ -285,7 +268,7 @@ export function ScreenShareStage({
     };
     registerRemoteAnnotateHandler(applyRemoteOp);
     return () => registerRemoteAnnotateHandler(null);
-  }, [drawSegmentWithStyle, drawStampAt, registerRemoteAnnotateHandler, syncCanvasSize]);
+  }, [drawSegmentWithStyle, drawStampAt, registerRemoteAnnotateHandler]);
 
   const toNormalized = (canvas: HTMLCanvasElement, pt: { x: number; y: number }) => ({
     x: pt.x / Math.max(1, canvas.width),
@@ -296,7 +279,6 @@ export function ScreenShareStage({
     if (!effectiveAnnotateOpen || tool === "pointer" || tool === "spotlight") return;
     setColorMenuOpen(false);
     setMoreMenuOpen(false);
-    syncCanvasSize();
     const canvas = canvasRef.current;
     const ctx = canvas?.getContext("2d");
     if (!canvas || !ctx) return;
@@ -372,7 +354,7 @@ export function ScreenShareStage({
   return (
     <div
       ref={stageRef}
-      className="relative flex h-full min-h-[240px] w-full items-center justify-center overflow-hidden bg-[#0b0d10]"
+      className="relative flex h-full min-h-0 w-full items-center justify-center overflow-hidden bg-[#0b0d10]"
     >
       {screenStream ? (
         <video
@@ -380,6 +362,7 @@ export function ScreenShareStage({
           autoPlay
           playsInline
           muted
+          onLoadedMetadata={positionAnnotationSurface}
           className="h-full w-full object-contain"
         />
       ) : (
@@ -390,8 +373,11 @@ export function ScreenShareStage({
       )}
 
       {/* Persistent Annotation Canvas (stays mounted when toolbar toggles so edits persist) */}
+      <div ref={surfaceRef} className="pointer-events-none absolute top-1/2 left-1/2 z-10 h-full w-full -translate-x-1/2 -translate-y-1/2">
       <canvas
         ref={canvasRef}
+        width={1280}
+        height={720}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={stopStroke}
@@ -419,9 +405,10 @@ export function ScreenShareStage({
           className="pointer-events-none absolute z-20 size-7 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-red-400 bg-red-500/25 shadow-[0_0_14px_rgba(248,113,113,0.75)]"
         />
       )}
+      </div>
 
       {/* Top Floating Zoom Screen Share Banner + Stop Share / Annotation Permission */}
-      <div className="absolute top-2.5 left-1/2 z-30 flex -translate-x-1/2 items-center overflow-hidden rounded-lg border border-zinc-700/80 bg-[#181b20]/95 shadow-xl">
+      <div className="absolute inset-x-2 top-2.5 z-30 mx-auto flex w-fit max-w-[calc(100%-1rem)] flex-wrap items-center justify-center overflow-hidden rounded-lg border border-zinc-700/80 bg-[#181b20]/95 shadow-xl">
         <div
           className={`flex items-center gap-2 px-3 py-1 text-xs font-medium text-white ${
             isViewer ? "bg-[#181b20]" : "bg-[#1a8744]"
@@ -488,7 +475,7 @@ export function ScreenShareStage({
           aria-label="Open annotation tools"
           title="Annotate"
           onClick={() => setAnnotateOpen(true)}
-          className="absolute bottom-3 left-3 z-30 grid size-10 place-items-center rounded-full border border-zinc-700/80 bg-[#242426] text-[#15c872] shadow-lg transition-colors hover:bg-[#323236]"
+          className="absolute bottom-3 left-3 z-30 inline-flex min-h-10 items-center gap-2 rounded-full border border-zinc-700/80 bg-[#242426] px-3 text-xs font-semibold text-[#15c872] shadow-lg transition-colors hover:bg-[#323236]"
         >
           <svg
             aria-hidden="true"
@@ -503,6 +490,7 @@ export function ScreenShareStage({
             <path d="M4 20h16" />
             <path d="M15.5 4.5a2.1 2.1 0 0 1 3 3L9 17l-4 1 1-4 9.5-9.5Z" />
           </svg>
+          Annotate
         </button>
       )}
 
@@ -510,7 +498,7 @@ export function ScreenShareStage({
       {effectiveAnnotateOpen && (
         <div
           aria-label="Annotation toolbar"
-          className="absolute top-1/2 left-3 z-30 flex -translate-y-1/2 flex-col items-center gap-1 rounded-xl border border-zinc-600/80 bg-[#242426]/95 p-1.5 text-zinc-200 shadow-2xl"
+          className="absolute inset-x-2 bottom-2 z-30 mx-auto flex w-fit max-w-[calc(100%-1rem)] flex-wrap items-center justify-center gap-1 rounded-xl border border-zinc-600/80 bg-[#242426]/95 p-1.5 text-zinc-200 shadow-2xl"
         >
           <button
             type="button"
@@ -601,7 +589,7 @@ export function ScreenShareStage({
               />
             </button>
             {colorMenuOpen && (
-              <div className="absolute top-1/2 left-full z-40 ml-2 flex -translate-y-1/2 items-center gap-1.5 rounded-xl border border-zinc-600/80 bg-[#242426] px-2.5 py-2 shadow-2xl">
+              <div className="absolute bottom-full left-1/2 z-40 mb-2 flex -translate-x-1/2 items-center gap-1.5 rounded-xl border border-zinc-600/80 bg-[#242426] px-2.5 py-2 shadow-2xl">
                 {COLORS.map((swatch, idx) => (
                   <button
                     key={swatch.name}
@@ -680,7 +668,7 @@ export function ScreenShareStage({
               </svg>
             </button>
             {moreMenuOpen && (
-              <div className="absolute bottom-0 left-full z-40 ml-2 w-44 rounded-xl border border-zinc-600/80 bg-[#242426] p-2 text-xs text-zinc-200 shadow-2xl">
+              <div className="absolute right-0 bottom-full z-40 mb-2 w-44 rounded-xl border border-zinc-600/80 bg-[#242426] p-2 text-xs text-zinc-200 shadow-2xl">
                 <div className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
                   Stroke width
                 </div>

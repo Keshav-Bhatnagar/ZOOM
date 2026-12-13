@@ -411,7 +411,7 @@ export function useWebRTC(
         })
       );
     }
-  }, [active, localVideoStream, localAudioStream, videoOn, micOn, sharingScreen, attachLocalTracksToTransceivers, wsRef]);
+  }, [active, displayName, localVideoStream, localAudioStream, videoOn, micOn, sharingScreen, attachLocalTracksToTransceivers, wsRef]);
 
   useEffect(() => {
     if (!active) return;

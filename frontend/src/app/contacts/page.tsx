@@ -8,7 +8,7 @@ import {
   workspaceInput,
   workspaceSecondaryButton,
 } from "@/components/WorkspacePanel";
-import { createInstantMeeting } from "@/lib/api";
+import { createInstantMeeting, hostMeetingPath } from "@/lib/api";
 import { useLocalCollection } from "@/lib/useLocalCollection";
 
 interface Contact {
@@ -84,7 +84,7 @@ export default function ContactsPage() {
     try {
       const meeting = await createInstantMeeting(`Meeting with ${contact.name}`);
       router.push(
-        `/meeting/${meeting.meeting_code}?name=${encodeURIComponent("Alex Johnson")}`
+        hostMeetingPath(meeting.meeting_code)
       );
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not start meeting.");

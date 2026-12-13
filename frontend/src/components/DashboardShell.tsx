@@ -7,13 +7,17 @@ import avatarAlex from "@/assets/images/avatar_alex_johnson_1797067607230.jpg";
 import { JoinMeetingModal } from "@/components/JoinMeetingModal";
 import { ScheduleMeetingModal } from "@/components/ScheduleMeetingModal";
 import {
+  getAccountToken,
+  getCurrentAccount,
   formatMeetingCode,
   getRecentMeetings,
   getUpcomingMeetings,
+  PERSONAL_MEETING_ID,
+  PERSONAL_ROOM_HOST_PATH,
+  signOut,
+  type Account,
 } from "@/lib/api";
 import type { Meeting } from "@/types/meeting";
-
-const PERSONAL_MEETING_ID = "9238462779";
 
 const RAIL_ITEMS = [
   {
@@ -46,7 +50,7 @@ const MORE_SHORTCUTS = [
   },
   {
     label: "Personal Room",
-    href: `/meeting/${PERSONAL_MEETING_ID}?name=${encodeURIComponent("Alex Johnson")}`,
+    href: PERSONAL_ROOM_HOST_PATH,
     icon: "M2.5 6.5A2.5 2.5 0 0 1 5 4h8.5A2.5 2.5 0 0 1 16 6.5v11a2.5 2.5 0 0 1-2.5 2.5H5a2.5 2.5 0 0 1-2.5-2.5v-11Zm13.5 4 5.5-3.2v9.4L16 13.5",
   },
   {
@@ -94,9 +98,24 @@ export function DashboardShell({
 
   // Settings preferences (persisted in localStorage)
   const [userName, setUserName] = useState("Alex Johnson");
+  const [account, setAccount] = useState<Account | null>(null);
+  const [accountError, setAccountError] = useState("");
   const [autoMute, setAutoMute] = useState(false);
   const [autoVideoOff, setAutoVideoOff] = useState(false);
   const [settingsSaved, setSettingsSaved] = useState(false);
+
+  useEffect(() => {
+    if (!getAccountToken()) return;
+    let active = true;
+    getCurrentAccount().then((user) => {
+      if (!active) return;
+      setAccount(user);
+      setUserName(user.name);
+    }).catch((error) => {
+      if (active) setAccountError(error instanceof Error ? error.message : "Couldn’t load your account.");
+    });
+    return () => { active = false; };
+  }, []);
 
   const menuRef = useRef<HTMLDivElement | null>(null);
   const moreRef = useRef<HTMLDivElement | null>(null);
@@ -177,6 +196,7 @@ export function DashboardShell({
     : searchMeetings.slice(0, 4);
 
   const isMeetingRoute = pathname.startsWith("/meeting/");
+  const accountInitials = account?.name.trim().split(/\s+/).slice(0, 2).map((part) => part[0]).join("").toUpperCase();
 
   return (
     <div
@@ -185,7 +205,7 @@ export function DashboardShell({
       }`}
     >
       {/* Zoom Workplace Exact 64px Top Header */}
-      <header className="sticky top-0 z-30 shrink-0 bg-white">
+      <header className={`sticky top-0 z-30 shrink-0 bg-white ${isMeetingRoute ? "hidden md:block" : ""}`}>
         <div className="flex h-16 items-center justify-between gap-4 px-4">
           {/* Left: zoom | Workplace Brand Lockup + Leading Nav */}
           <div className="flex items-center gap-6">
@@ -338,7 +358,7 @@ export function DashboardShell({
                             href={
                               m.status === "ended"
                                 ? "/calendar"
-                                : `/meeting/${m.meeting_code}?name=${encodeURIComponent(userName)}`
+                                : `/meeting/${m.meeting_code}`
                             }
                             onClick={() => {
                               setSearchOpen(false);
@@ -422,12 +442,12 @@ export function DashboardShell({
                 aria-label={`Account menu for ${userName}`}
                 className="relative grid size-8 place-items-center overflow-visible rounded-[10px] bg-[#6d28d9] transition-opacity hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0d6bde]"
               >
-                <img
+                {account ? <span aria-hidden="true" className="text-xs font-semibold text-white">{accountInitials}</span> : <img
                   src={avatarAlex.src}
                   alt={userName}
                   referrerPolicy="no-referrer"
                   className="h-full w-full rounded-[10px] object-cover"
-                />
+                />}
                 <span
                   aria-hidden="true"
                   className="absolute -top-0.5 -right-0.5 size-2.5 rounded-full border-2 border-white bg-[#239a58]"
@@ -440,25 +460,25 @@ export function DashboardShell({
                   className="absolute right-0 mt-2 w-72 overflow-hidden rounded-xl border border-[#E5E8EC] bg-white shadow-lg"
                 >
                   <div className="flex items-center gap-3 border-b border-[#F0F2F5] p-4">
-                    <span className="size-10 shrink-0 overflow-hidden rounded-xl bg-[#0B5CFF]">
-                      <img
+                    <span className="grid size-10 shrink-0 place-items-center overflow-hidden rounded-xl bg-indigo-700 text-sm font-semibold text-white">
+                      {account ? <span aria-hidden="true">{accountInitials}</span> : <img
                         src={avatarAlex.src}
                         alt={userName}
                         referrerPolicy="no-referrer"
                         className="h-full w-full object-cover"
-                      />
+                      />}
                     </span>
                     <div className="min-w-0">
                       <p className="truncate text-sm font-semibold text-[#131619]">
                         {userName}
                       </p>
                       <p className="truncate text-xs text-[#667080]">
-                        alex.johnson@zoomclone.local
+                        {account?.email ?? "Demo workspace"}
                       </p>
                     </div>
                   </div>
 
-                  <div className="border-b border-[#F0F2F5] px-4 py-3">
+                  {!account && <div className="border-b border-[#F0F2F5] px-4 py-3">
                     <p className="text-[11px] font-medium text-[#667080]">
                       Personal Meeting ID
                     </p>
@@ -474,11 +494,32 @@ export function DashboardShell({
                         {copiedPmi ? "Copied" : "Copy"}
                       </button>
                     </div>
-                  </div>
+                  </div>}
 
                   <div className="p-1.5">
+                    {account ? (
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          try {
+                            await signOut();
+                            window.location.replace("/");
+                          } catch (error) {
+                            setAccountError(error instanceof Error ? error.message : "Couldn’t sign out.");
+                          }
+                        }}
+                        className="flex min-h-9 w-full items-center rounded-lg px-3 text-left text-xs font-semibold text-indigo-700 hover:bg-indigo-50"
+                      >
+                        Sign out
+                      </button>
+                    ) : (
+                      <Link href="/signin" onClick={() => setMenuOpen(false)} className="flex min-h-9 items-center rounded-lg px-3 text-xs font-semibold text-indigo-700 hover:bg-indigo-50">
+                        Sign in or create an account
+                      </Link>
+                    )}
+                    {accountError && <p role="alert" className="px-3 py-2 text-xs text-red-700">{accountError}</p>}
                     <Link
-                      href={`/meeting/${PERSONAL_MEETING_ID}?name=${encodeURIComponent(userName)}`}
+                      href={PERSONAL_ROOM_HOST_PATH}
                       onClick={() => setMenuOpen(false)}
                       className="flex min-h-9 items-center rounded-lg px-3 text-xs font-medium text-[#131619] transition-colors hover:bg-[#F5F6F8]"
                     >
@@ -624,7 +665,7 @@ export function DashboardShell({
         {/* Mobile Compact Tab Bar */}
         <nav
           aria-label="Mobile navigation"
-          className="flex items-center justify-around border-b border-[#EAECEF] bg-white px-2 md:hidden"
+          className={`items-center justify-around border-b border-[#EAECEF] bg-white px-2 md:hidden ${isMeetingRoute ? "hidden" : "flex"}`}
         >
           {RAIL_ITEMS.map(({ label, href, icon }) => {
             const active = pathname === href;
@@ -681,14 +722,14 @@ export function DashboardShell({
         <main
           className={`flex min-h-0 min-w-0 flex-1 ${
             isMeetingRoute
-              ? "p-1.5 sm:p-2 md:pl-0"
+              ? "md:p-2 md:pl-0"
               : "p-1.5 md:pt-0 md:pr-0 md:pb-0 md:pl-0"
           }`}
         >
           <div
             className={`flex min-h-0 w-full flex-1 flex-col ${
               isMeetingRoute
-                ? "overflow-hidden rounded-xl bg-[#0B0C0E]"
+                ? "overflow-hidden bg-[#0B0C0E] md:rounded-xl"
                 : pathname === "/calendar" ||
                     pathname === "/chat" ||
                     pathname === "/contacts"

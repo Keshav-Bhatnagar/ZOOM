@@ -4,10 +4,7 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { JoinMeetingModal } from "@/components/JoinMeetingModal";
 import { ScheduleMeetingModal } from "@/components/ScheduleMeetingModal";
-import { createInstantMeeting, formatMeetingCode } from "@/lib/api";
-
-const PERSONAL_MEETING_ID = "9238462779";
-const DEFAULT_USER_NAME = "Alex Johnson";
+import { createInstantMeeting, formatMeetingCode, hostMeetingPath, PERSONAL_MEETING_ID, PERSONAL_ROOM_HOST_PATH } from "@/lib/api";
 
 export function MeetingActions() {
   const [creatingMode, setCreatingMode] = useState<"instant" | "share" | null>(
@@ -66,9 +63,7 @@ export function MeetingActions() {
       const title =
         mode === "share" ? "Screen Share Session" : "Instant Meeting";
       const meeting = await createInstantMeeting(title);
-      const query = new URLSearchParams({ name: DEFAULT_USER_NAME });
-      if (mode === "share") query.set("share", "1");
-      window.location.assign(`/meeting/${meeting.meeting_code}?${query.toString()}`);
+      window.location.assign(hostMeetingPath(meeting.meeting_code, mode === "share"));
     } catch (error) {
       setStartError(
         error instanceof Error ? error.message : "Could not start the meeting."
@@ -159,7 +154,7 @@ export function MeetingActions() {
               </button>
               <div className="my-1 border-t border-[#F0F2F5]" />
               <Link
-                href={`/meeting/${PERSONAL_MEETING_ID}?name=${encodeURIComponent(DEFAULT_USER_NAME)}`}
+                href={PERSONAL_ROOM_HOST_PATH}
                 onClick={() => setNewMenuOpen(false)}
                 className="block rounded-lg px-3 py-2 text-xs hover:bg-[#F5F6F8]"
               >
@@ -239,7 +234,7 @@ export function MeetingActions() {
       {/* 3 Quick-Access Shortcut Cards matching app.zoom.us/wc/home */}
       <div className="mt-7 grid grid-cols-1 gap-3.5 sm:grid-cols-3">
         <Link
-          href={`/meeting/${PERSONAL_MEETING_ID}?name=${encodeURIComponent(DEFAULT_USER_NAME)}`}
+          href={PERSONAL_ROOM_HOST_PATH}
           className="flex h-14 items-center gap-3 rounded-2xl border border-[#dfe3e8] bg-white px-4 py-2 transition-colors hover:border-[#c6cdd6] hover:bg-[#f8fafc]"
         >
           <span className="grid size-8 shrink-0 place-items-center rounded-[10px] bg-[#fff0f3] text-[#e11d48]">
