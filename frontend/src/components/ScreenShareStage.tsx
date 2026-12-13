@@ -4,6 +4,22 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 type AnnotateTool = "pointer" | "pen" | "stamp" | "spotlight" | "eraser";
 
+export type AnnotationOp =
+  | {
+      kind: "segment";
+      from: { x: number; y: number };
+      to: { x: number; y: number };
+      color: string;
+      width: number;
+      eraser: boolean;
+    }
+  | {
+      kind: "stamp";
+      point: { x: number; y: number };
+      color: string;
+    }
+  | { kind: "clear" };
+
 const COLORS = [
   { name: "Cyan", value: "#38bdf8" },
   { name: "Red", value: "#f87171" },
@@ -23,18 +39,32 @@ export function ScreenShareStage({
   screenStream,
   mode = "screen",
   defaultAnnotateOpen = false,
+  viewerName,
+  canAnnotate = true,
+  allowParticipantAnnotate = false,
+  onToggleParticipantAnnotate,
+  onAnnotationOp,
+  registerRemoteAnnotateHandler,
   onStopShare,
 }: {
   screenStream: MediaStream | null;
   mode?: "screen" | "board";
   defaultAnnotateOpen?: boolean;
-  onStopShare: () => void;
+  viewerName?: string;
+  canAnnotate?: boolean;
+  allowParticipantAnnotate?: boolean;
+  onToggleParticipantAnnotate?: () => void;
+  onAnnotationOp?: (op: AnnotationOp) => void;
+  registerRemoteAnnotateHandler?: (handler: ((op: AnnotationOp) => void) | null) => void;
+  onStopShare?: () => void;
 }) {
+  const isViewer = Boolean(viewerName);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const stageRef = useRef<HTMLDivElement | null>(null);
 
   const [annotateOpen, setAnnotateOpen] = useState(defaultAnnotateOpen);
+  const effectiveAnnotateOpen = canAnnotate && annotateOpen;
   const [tool, setTool] = useState<AnnotateTool>("pen");
   const [colorIdx, setColorIdx] = useState(0);
   const [widthIdx, setWidthIdx] = useState(1);
@@ -129,6 +159,7 @@ export function ScreenShareStage({
     if (!canvas || !ctx) return;
     pushHistorySnapshot();
     ctx.clearRect(0, 0, canvas.width, canvas.height);
+    onAnnotationOp?.({ kind: "clear" });
   };
 
   const handleSaveAnnotatedFrame = () => {
@@ -177,31 +208,92 @@ export function ScreenShareStage({
     };
   };
 
-  const drawSegment = (
-    ctx: CanvasRenderingContext2D,
-    from: { x: number; y: number },
-    to: { x: number; y: number }
-  ) => {
-    ctx.save();
-    ctx.lineCap = "round";
-    ctx.lineJoin = "round";
-    if (tool === "eraser") {
-      ctx.globalCompositeOperation = "destination-out";
-      ctx.lineWidth = Math.max(18, activeWidth * 4.5);
-    } else {
-      ctx.globalCompositeOperation = "source-over";
-      ctx.strokeStyle = activeColor;
-      ctx.lineWidth = activeWidth;
-    }
-    ctx.beginPath();
-    ctx.moveTo(from.x, from.y);
-    ctx.lineTo(to.x, to.y);
-    ctx.stroke();
-    ctx.restore();
-  };
+  const drawSegmentWithStyle = useCallback(
+    (
+      ctx: CanvasRenderingContext2D,
+      from: { x: number; y: number },
+      to: { x: number; y: number },
+      color: string,
+      width: number,
+      eraser: boolean
+    ) => {
+      ctx.save();
+      ctx.lineCap = "round";
+      ctx.lineJoin = "round";
+      if (eraser) {
+        ctx.globalCompositeOperation = "destination-out";
+        ctx.lineWidth = Math.max(18, width * 4.5);
+      } else {
+        ctx.globalCompositeOperation = "source-over";
+        ctx.strokeStyle = color;
+        ctx.lineWidth = width;
+      }
+      ctx.beginPath();
+      ctx.moveTo(from.x, from.y);
+      ctx.lineTo(to.x, to.y);
+      ctx.stroke();
+      ctx.restore();
+    },
+    []
+  );
+
+  const drawStampAt = useCallback(
+    (ctx: CanvasRenderingContext2D, pt: { x: number; y: number }, color: string) => {
+      ctx.save();
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 3;
+      ctx.lineCap = "round";
+      ctx.lineJoin = "round";
+      ctx.beginPath();
+      ctx.moveTo(pt.x - 9, pt.y + 1);
+      ctx.lineTo(pt.x - 2, pt.y + 8);
+      ctx.lineTo(pt.x + 11, pt.y - 8);
+      ctx.stroke();
+      ctx.restore();
+    },
+    []
+  );
+
+  useEffect(() => {
+    if (!registerRemoteAnnotateHandler) return;
+    const applyRemoteOp = (op: AnnotationOp) => {
+      syncCanvasSize();
+      const canvas = canvasRef.current;
+      const ctx = canvas?.getContext("2d", { willReadFrequently: true });
+      if (!canvas || !ctx || canvas.width === 0 || canvas.height === 0) return;
+
+      if (op.kind === "clear") {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        return;
+      }
+      if (op.kind === "stamp") {
+        drawStampAt(
+          ctx,
+          { x: op.point.x * canvas.width, y: op.point.y * canvas.height },
+          op.color
+        );
+        return;
+      }
+      drawSegmentWithStyle(
+        ctx,
+        { x: op.from.x * canvas.width, y: op.from.y * canvas.height },
+        { x: op.to.x * canvas.width, y: op.to.y * canvas.height },
+        op.color,
+        op.width,
+        op.eraser
+      );
+    };
+    registerRemoteAnnotateHandler(applyRemoteOp);
+    return () => registerRemoteAnnotateHandler(null);
+  }, [drawSegmentWithStyle, drawStampAt, registerRemoteAnnotateHandler, syncCanvasSize]);
+
+  const toNormalized = (canvas: HTMLCanvasElement, pt: { x: number; y: number }) => ({
+    x: pt.x / Math.max(1, canvas.width),
+    y: pt.y / Math.max(1, canvas.height),
+  });
 
   const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    if (!annotateOpen || tool === "pointer" || tool === "spotlight") return;
+    if (!effectiveAnnotateOpen || tool === "pointer" || tool === "spotlight") return;
     setColorMenuOpen(false);
     setMoreMenuOpen(false);
     syncCanvasSize();
@@ -213,28 +305,33 @@ export function ScreenShareStage({
     const pt = getPoint(e.clientX, e.clientY);
 
     if (tool === "stamp") {
-      ctx.save();
-      ctx.strokeStyle = activeColor;
-      ctx.lineWidth = 3;
-      ctx.lineCap = "round";
-      ctx.lineJoin = "round";
-      ctx.beginPath();
-      ctx.moveTo(pt.x - 9, pt.y + 1);
-      ctx.lineTo(pt.x - 2, pt.y + 8);
-      ctx.lineTo(pt.x + 11, pt.y - 8);
-      ctx.stroke();
-      ctx.restore();
+      drawStampAt(ctx, pt, activeColor);
+      onAnnotationOp?.({
+        kind: "stamp",
+        point: toNormalized(canvas, pt),
+        color: activeColor,
+      });
       return;
     }
 
     canvas.setPointerCapture(e.pointerId);
     isDrawingRef.current = true;
     lastPointRef.current = pt;
-    drawSegment(ctx, pt, { x: pt.x + 0.01, y: pt.y });
+    const nextPt = { x: pt.x + 0.01, y: pt.y };
+    const isEraser = tool === "eraser";
+    drawSegmentWithStyle(ctx, pt, nextPt, activeColor, activeWidth, isEraser);
+    onAnnotationOp?.({
+      kind: "segment",
+      from: toNormalized(canvas, pt),
+      to: toNormalized(canvas, nextPt),
+      color: activeColor,
+      width: activeWidth,
+      eraser: isEraser,
+    });
   };
 
   const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    if (!annotateOpen) return;
+    if (!effectiveAnnotateOpen) return;
     const canvas = canvasRef.current;
     if (!canvas) return;
     const rect = canvas.getBoundingClientRect();
@@ -249,7 +346,16 @@ export function ScreenShareStage({
     if (!ctx) return;
 
     const pt = getPoint(e.clientX, e.clientY);
-    drawSegment(ctx, lastPointRef.current, pt);
+    const isEraser = tool === "eraser";
+    drawSegmentWithStyle(ctx, lastPointRef.current, pt, activeColor, activeWidth, isEraser);
+    onAnnotationOp?.({
+      kind: "segment",
+      from: toNormalized(canvas, lastPointRef.current),
+      to: toNormalized(canvas, pt),
+      color: activeColor,
+      width: activeWidth,
+      eraser: isEraser,
+    });
     lastPointRef.current = pt;
   };
 
@@ -261,7 +367,7 @@ export function ScreenShareStage({
     }
   };
 
-  const interactiveCanvas = annotateOpen && tool !== "pointer";
+  const interactiveCanvas = effectiveAnnotateOpen && tool !== "pointer";
 
   return (
     <div
@@ -303,7 +409,7 @@ export function ScreenShareStage({
         }`}
       />
 
-      {annotateOpen && tool === "spotlight" && spotlightPos && (
+      {effectiveAnnotateOpen && tool === "spotlight" && spotlightPos && (
         <div
           aria-hidden="true"
           style={{
@@ -314,33 +420,69 @@ export function ScreenShareStage({
         />
       )}
 
-      {/* Top Floating Zoom Screen Share Banner + Stop Share CTA */}
+      {/* Top Floating Zoom Screen Share Banner + Stop Share / Annotation Permission */}
       <div className="absolute top-2.5 left-1/2 z-30 flex -translate-x-1/2 items-center overflow-hidden rounded-lg border border-zinc-700/80 bg-[#181b20]/95 shadow-xl">
-        <div className="flex items-center gap-2 bg-[#1a8744] px-3 py-1 text-xs font-medium text-white">
-          <svg
-            aria-hidden="true"
-            className="size-3.5 shrink-0"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2"
-          >
-            <rect x="3" y="4" width="18" height="14" rx="2" />
-            <path d="M12 14V8m0 0-3 3m3-3 3 3" strokeLinecap="round" strokeLinejoin="round" />
-          </svg>
-          <span>{mode === "board" ? "You are sharing whiteboard" : "You are screen sharing"}</span>
-        </div>
-        <button
-          type="button"
-          onClick={onStopShare}
-          className="bg-[#dc2626] px-3 py-1 text-xs font-semibold text-white transition-colors hover:bg-[#b91c1c]"
+        <div
+          className={`flex items-center gap-2 px-3 py-1 text-xs font-medium text-white ${
+            isViewer ? "bg-[#181b20]" : "bg-[#1a8744]"
+          }`}
         >
-          Stop Share
-        </button>
+          {isViewer ? (
+            <span className="size-2 rounded-full bg-emerald-400" aria-hidden="true" />
+          ) : (
+            <svg
+              aria-hidden="true"
+              className="size-3.5 shrink-0"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+            >
+              <rect x="3" y="4" width="18" height="14" rx="2" />
+              <path d="M12 14V8m0 0-3 3m3-3 3 3" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+          )}
+          <span>
+            {isViewer
+              ? mode === "board"
+                ? `You are viewing ${viewerName}'s whiteboard`
+                : `You are viewing ${viewerName}'s screen`
+              : mode === "board"
+                ? "You are sharing whiteboard"
+                : "You are screen sharing"}
+          </span>
+        </div>
+        {!isViewer && onToggleParticipantAnnotate && (
+          <button
+            type="button"
+            onClick={onToggleParticipantAnnotate}
+            title={
+              allowParticipantAnnotate
+                ? "Disable participant annotation"
+                : "Allow participants to annotate"
+            }
+            className={`border-l border-zinc-700 px-2.5 py-1 text-xs font-medium transition-colors ${
+              allowParticipantAnnotate
+                ? "bg-[#0d6bde] text-white hover:bg-[#0b5ec4]"
+                : "bg-zinc-800 text-zinc-200 hover:bg-zinc-700"
+            }`}
+          >
+            {allowParticipantAnnotate ? "Annotate: Allowed" : "Allow Annotate"}
+          </button>
+        )}
+        {!isViewer && onStopShare && (
+          <button
+            type="button"
+            onClick={onStopShare}
+            className="bg-[#dc2626] px-3 py-1 text-xs font-semibold text-white transition-colors hover:bg-[#b91c1c]"
+          >
+            Stop Share
+          </button>
+        )}
       </div>
 
       {/* Bottom-left Floating Annotate Toggle Button matching Zoom */}
-      {!annotateOpen && (
+      {canAnnotate && !effectiveAnnotateOpen && (
         <button
           type="button"
           aria-label="Open annotation tools"
@@ -365,7 +507,7 @@ export function ScreenShareStage({
       )}
 
       {/* Left Vertical Floating Annotate Toolbar matching Zoom screenshot */}
-      {annotateOpen && (
+      {effectiveAnnotateOpen && (
         <div
           aria-label="Annotation toolbar"
           className="absolute top-1/2 left-3 z-30 flex -translate-y-1/2 flex-col items-center gap-1 rounded-xl border border-zinc-600/80 bg-[#242426]/95 p-1.5 text-zinc-200 shadow-2xl"
@@ -569,6 +711,20 @@ export function ScreenShareStage({
                 >
                   Save screenshot (.png)
                 </button>
+                {!isViewer && onToggleParticipantAnnotate && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onToggleParticipantAnnotate();
+                      setMoreMenuOpen(false);
+                    }}
+                    className="mt-1 block w-full rounded-lg px-2 py-1.5 text-left hover:bg-zinc-700"
+                  >
+                    {allowParticipantAnnotate
+                      ? "Disable participant annotation"
+                      : "Allow participants to annotate"}
+                  </button>
+                )}
               </div>
             )}
           </div>

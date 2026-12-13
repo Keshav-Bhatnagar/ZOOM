@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 
 export function useMeetingMedia(
   kind: "audio" | "video",
@@ -19,6 +19,11 @@ export function useMeetingMedia(
     setStream(null);
     setEnabled(!enabled);
   }
+
+  const forceDisable = useCallback(() => {
+    setStream(null);
+    setEnabled(false);
+  }, []);
 
   useEffect(() => {
     if (!enabled || !joined) return;
@@ -81,5 +86,5 @@ export function useMeetingMedia(
   }, [enabled, joined, kind, deviceId, noiseSuppression]);
 
   const activeStream = enabled && stream?.getTracks().some((track) => track.readyState === "live") ? stream : null;
-  return { enabled, stream: activeStream, unavailable, failure, toggle };
+  return { enabled, stream: activeStream, unavailable, failure, toggle, forceDisable };
 }
