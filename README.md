@@ -508,6 +508,10 @@ stateDiagram-v2
 <a id="quick-start"></a>
 ## 🚀 7. Quick Start & Local Verification
 
+Open the profile menu and choose **Sign in or create an account** to try optional accounts. **Continue as demo user** opens the seeded workspace. Guests can join with a meeting ID or invite and a display name. Signed-in users own the meetings they create and have their own reusable Personal Room.
+
+The backend creates the account tables in SQLite at startup. Passwords use salted scrypt hashes. Sign-in sessions expire after 12 hours, stay in the current browser tab, and can be revoked by signing out.
+
 ### 📦 Prerequisites
 - **Node.js 20+** and `npm`
 - **Python 3.12+** (with virtual environment at `backend/.venv`)
