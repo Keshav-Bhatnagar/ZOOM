@@ -8,6 +8,8 @@ from sqlalchemy.orm import Session, joinedload
 from app.models import Meeting, Participant, User
 from app.schemas import MeetingCreateInstant, MeetingSchedule
 
+PERSONAL_MEETING_CODE = "9238462779"
+
 
 def get_default_user(db: Session) -> User:
     """Return the seeded default user (Alex Johnson)."""
@@ -161,19 +163,24 @@ def schedule_meeting(db: Session, payload: MeetingSchedule) -> Meeting:
 
 
 def join_meeting(db: Session, meeting_code: str, display_name: str) -> Participant:
-    """Join a meeting; transitions 'scheduled' -> 'live' on first join."""
+    """Join a meeting; transitions 'scheduled' -> 'live' on first join and reopens PMI for host."""
     meeting = get_meeting_by_code(db, meeting_code)
-    if meeting.status == "ended":
-        raise HTTPException(status_code=400, detail="This meeting has already ended")
-
-    now = datetime.now(timezone.utc)
-    if meeting.status == "scheduled":
-        meeting.status = "live"
-        meeting.started_at = now
-
     user = get_default_user(db)
     clean_name = display_name.strip()
     is_host = clean_name.lower() == user.name.lower()
+    now = datetime.now(timezone.utc)
+
+    if meeting.status == "ended":
+        if meeting.meeting_code == PERSONAL_MEETING_CODE and is_host:
+            db.query(Participant).filter(Participant.meeting_id == meeting.id).delete()
+            meeting.status = "live"
+            meeting.started_at = now
+            meeting.ended_at = None
+        else:
+            raise HTTPException(status_code=400, detail="This meeting has already ended")
+    elif meeting.status == "scheduled":
+        meeting.status = "live"
+        meeting.started_at = now
 
     participant = Participant(
         meeting_id=meeting.id,
