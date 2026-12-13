@@ -1,12 +1,14 @@
 "use client";
 
-import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { formatMeetingCode, hostMeetingPath } from "@/lib/api";
+import { formatMeetingCode, prepareHostRoomPath } from "@/lib/api";
 import { Meeting } from "@/types/meeting";
 
 export function MeetingCard({ meeting }: { meeting: Meeting }) {
+  const router = useRouter();
   const [copied, setCopied] = useState(false);
+  const [starting, setStarting] = useState(false);
 
   const timestamp = meeting.started_at ?? meeting.scheduled_at ?? meeting.created_at;
   const meetingDate = new Date(
@@ -72,12 +74,23 @@ export function MeetingCard({ meeting }: { meeting: Meeting }) {
 
       <div className="flex shrink-0 items-center gap-2">
         {meeting.status !== "ended" ? (
-          <Link
-            href={hostMeetingPath(meeting.meeting_code)}
-            className="inline-flex min-h-8 items-center whitespace-nowrap rounded-lg bg-[#0B5CFF] px-3.5 py-1 text-xs font-semibold text-white transition-colors hover:bg-[#0047D1]"
+          <button
+            type="button"
+            disabled={starting}
+            onClick={async () => {
+              if (starting) return;
+              setStarting(true);
+              try {
+                const path = await prepareHostRoomPath(meeting.meeting_code);
+                router.push(path);
+              } finally {
+                setStarting(false);
+              }
+            }}
+            className="inline-flex min-h-8 items-center whitespace-nowrap rounded-lg bg-[#0B5CFF] px-3.5 py-1 text-xs font-semibold text-white transition-colors hover:bg-[#0047D1] disabled:opacity-60"
           >
-            {meeting.status === "live" ? "Join" : "Start"}
-          </Link>
+            {starting ? "Opening…" : meeting.status === "live" ? "Join" : "Start"}
+          </button>
         ) : (
           <button
             type="button"

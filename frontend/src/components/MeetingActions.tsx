@@ -1,13 +1,15 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { JoinMeetingModal } from "@/components/JoinMeetingModal";
 import { ScheduleMeetingModal } from "@/components/ScheduleMeetingModal";
-import { createInstantMeeting, formatMeetingCode, hostMeetingPath, PERSONAL_MEETING_ID, PERSONAL_ROOM_HOST_PATH } from "@/lib/api";
+import { ApiError, createInstantMeeting, formatMeetingCode, hostMeetingPath, openPersonalRoomAsHost, PERSONAL_MEETING_ID } from "@/lib/api";
 
 export function MeetingActions() {
-  const [creatingMode, setCreatingMode] = useState<"instant" | "share" | null>(
+  const router = useRouter();
+  const [creatingMode, setCreatingMode] = useState<"instant" | "share" | "pmi" | null>(
     null
   );
   const [startError, setStartError] = useState("");
@@ -67,6 +69,27 @@ export function MeetingActions() {
     } catch (error) {
       setStartError(
         error instanceof Error ? error.message : "Could not start the meeting."
+      );
+    } finally {
+      setCreatingMode(null);
+    }
+  }
+
+  async function startPersonalRoom() {
+    if (creatingMode !== null) return;
+    setNewMenuOpen(false);
+    setCreatingMode("pmi");
+    setStartError("");
+    try {
+      const path = await openPersonalRoomAsHost();
+      router.push(path);
+    } catch (error) {
+      setStartError(
+        error instanceof ApiError && error.status === 403
+          ? "Personal Room is currently hosted in another session. Sign in for your own Personal Room or join by ID."
+          : error instanceof Error
+            ? error.message
+            : "Could not open Personal Room."
       );
     } finally {
       setCreatingMode(null);
@@ -153,10 +176,10 @@ export function MeetingActions() {
                 <span>Start screen share</span>
               </button>
               <div className="my-1 border-t border-[#F0F2F5]" />
-              <Link
-                href={PERSONAL_ROOM_HOST_PATH}
-                onClick={() => setNewMenuOpen(false)}
-                className="block rounded-lg px-3 py-2 text-xs hover:bg-[#F5F6F8]"
+              <button
+                type="button"
+                onClick={startPersonalRoom}
+                className="block w-full rounded-lg px-3 py-2 text-left text-xs hover:bg-[#F5F6F8]"
               >
                 <span className="block font-medium text-[#131619]">
                   Use Personal Meeting ID
@@ -164,7 +187,7 @@ export function MeetingActions() {
                 <span className="mt-0.5 block font-mono text-[11px] tabular-nums text-[#667080]">
                   {formatMeetingCode(PERSONAL_MEETING_ID)}
                 </span>
-              </Link>
+              </button>
               <button
                 type="button"
                 onClick={copyPersonalMeetingId}
@@ -233,9 +256,11 @@ export function MeetingActions() {
 
       {/* 3 Quick-Access Shortcut Cards matching app.zoom.us/wc/home */}
       <div className="mt-7 grid grid-cols-1 gap-3.5 sm:grid-cols-3">
-        <Link
-          href={PERSONAL_ROOM_HOST_PATH}
-          className="flex h-14 items-center gap-3 rounded-2xl border border-[#dfe3e8] bg-white px-4 py-2 transition-colors hover:border-[#c6cdd6] hover:bg-[#f8fafc]"
+        <button
+          type="button"
+          onClick={startPersonalRoom}
+          disabled={creatingMode !== null}
+          className="flex h-14 items-center gap-3 rounded-2xl border border-[#dfe3e8] bg-white px-4 py-2 text-left transition-colors hover:border-[#c6cdd6] hover:bg-[#f8fafc] disabled:cursor-wait"
         >
           <span className="grid size-8 shrink-0 place-items-center rounded-[10px] bg-[#fff0f3] text-[#e11d48]">
             <svg
@@ -253,7 +278,7 @@ export function MeetingActions() {
           <span className="truncate text-[14px] font-medium tracking-[-0.1px] text-[#222325]">
             Personal Room
           </span>
-        </Link>
+        </button>
 
         <Link
           href="/calendar"

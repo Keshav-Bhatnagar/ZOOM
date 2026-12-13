@@ -12,8 +12,9 @@ import {
   formatMeetingCode,
   getRecentMeetings,
   getUpcomingMeetings,
+  openPersonalRoomAsHost,
   PERSONAL_MEETING_ID,
-  PERSONAL_ROOM_HOST_PATH,
+  prepareHostRoomPath,
   signOut,
   type Account,
 } from "@/lib/api";
@@ -50,7 +51,7 @@ const MORE_SHORTCUTS = [
   },
   {
     label: "Personal Room",
-    href: PERSONAL_ROOM_HOST_PATH,
+    href: "#personal-room",
     icon: "M2.5 6.5A2.5 2.5 0 0 1 5 4h8.5A2.5 2.5 0 0 1 16 6.5v11a2.5 2.5 0 0 1-2.5 2.5H5a2.5 2.5 0 0 1-2.5-2.5v-11Zm13.5 4 5.5-3.2v9.4L16 13.5",
   },
   {
@@ -354,25 +355,45 @@ export function DashboardShell({
                     <ul className="divide-y divide-[#F3F5F8]">
                       {matchingMeetings.map((m) => (
                         <li key={m.id}>
-                          <Link
-                            href={
-                              m.status === "ended"
-                                ? "/calendar"
-                                : `/meeting/${m.meeting_code}`
-                            }
-                            onClick={() => {
-                              setSearchOpen(false);
-                              setSearchQuery("");
-                            }}
-                            className="flex items-center justify-between gap-2 px-3 py-2.5 text-xs transition-colors hover:bg-[#F5F7FA]"
-                          >
-                            <span className="truncate font-medium text-[#131619]">
-                              {m.title}
-                            </span>
-                            <span className="shrink-0 font-mono text-[11px] tabular-nums text-[#667080]">
-                              {formatMeetingCode(m.meeting_code)}
-                            </span>
-                          </Link>
+                          {m.status === "ended" ? (
+                            <Link
+                              href="/calendar"
+                              onClick={() => {
+                                setSearchOpen(false);
+                                setSearchQuery("");
+                              }}
+                              className="flex items-center justify-between gap-2 px-3 py-2.5 text-xs transition-colors hover:bg-[#F5F7FA]"
+                            >
+                              <span className="truncate font-medium text-[#131619]">
+                                {m.title}
+                              </span>
+                              <span className="shrink-0 font-mono text-[11px] tabular-nums text-[#667080]">
+                                {formatMeetingCode(m.meeting_code)}
+                              </span>
+                            </Link>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                setSearchOpen(false);
+                                setSearchQuery("");
+                                try {
+                                  const path = await prepareHostRoomPath(m.meeting_code);
+                                  router.push(path);
+                                } catch {
+                                  router.push(`/meeting/${m.meeting_code}`);
+                                }
+                              }}
+                              className="flex w-full items-center justify-between gap-2 px-3 py-2.5 text-left text-xs transition-colors hover:bg-[#F5F7FA]"
+                            >
+                              <span className="truncate font-medium text-[#131619]">
+                                {m.title}
+                              </span>
+                              <span className="shrink-0 font-mono text-[11px] tabular-nums text-[#667080]">
+                                {formatMeetingCode(m.meeting_code)}
+                              </span>
+                            </button>
+                          )}
                         </li>
                       ))}
                     </ul>
@@ -518,13 +539,26 @@ export function DashboardShell({
                       </Link>
                     )}
                     {accountError && <p role="alert" className="px-3 py-2 text-xs text-red-700">{accountError}</p>}
-                    <Link
-                      href={PERSONAL_ROOM_HOST_PATH}
-                      onClick={() => setMenuOpen(false)}
-                      className="flex min-h-9 items-center rounded-lg px-3 text-xs font-medium text-[#131619] transition-colors hover:bg-[#F5F6F8]"
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        setAccountError("");
+                        try {
+                          const path = await openPersonalRoomAsHost();
+                          setMenuOpen(false);
+                          router.push(path);
+                        } catch (error) {
+                          setAccountError(
+                            error instanceof Error
+                              ? error.message
+                              : "Personal Room is currently hosted in another session."
+                          );
+                        }
+                      }}
+                      className="flex min-h-9 w-full items-center rounded-lg px-3 text-left text-xs font-medium text-[#131619] transition-colors hover:bg-[#F5F6F8]"
                     >
                       Start Personal Meeting Room
-                    </Link>
+                    </button>
                     <button
                       type="button"
                       onClick={() => {
@@ -609,28 +643,59 @@ export function DashboardShell({
               {moreOpen && (
                 <div className="absolute bottom-0 left-full z-50 ml-2.5 w-64 rounded-2xl border border-[#E5E8EC] bg-white p-3.5 shadow-xl">
                   <div className="grid grid-cols-3 gap-2">
-                    {MORE_SHORTCUTS.map((item) => (
-                      <Link
-                        key={item.label}
-                        href={item.href}
-                        onClick={() => setMoreOpen(false)}
-                        className="flex flex-col items-center justify-center gap-1.5 rounded-xl px-2 py-2.5 text-center text-[11px] font-medium text-[#131619] transition-colors hover:bg-[#F4F6F9]"
-                      >
-                        <svg
-                          aria-hidden="true"
-                          className="size-[18px] text-[#374151]"
-                          viewBox="0 0 24 24"
-                          fill="none"
-                          stroke="currentColor"
-                          strokeWidth="1.75"
-                          strokeLinecap="round"
-                          strokeLinejoin="round"
+                    {MORE_SHORTCUTS.map((item) =>
+                      item.href === "#personal-room" ? (
+                        <button
+                          key={item.label}
+                          type="button"
+                          onClick={async () => {
+                            setMoreOpen(false);
+                            try {
+                              const path = await openPersonalRoomAsHost();
+                              router.push(path);
+                            } catch {
+                              router.push(`/meeting/${PERSONAL_MEETING_ID}`);
+                            }
+                          }}
+                          className="flex flex-col items-center justify-center gap-1.5 rounded-xl px-2 py-2.5 text-center text-[11px] font-medium text-[#131619] transition-colors hover:bg-[#F4F6F9]"
                         >
-                          <path d={item.icon} />
-                        </svg>
-                        <span className="leading-tight">{item.label}</span>
-                      </Link>
-                    ))}
+                          <svg
+                            aria-hidden="true"
+                            className="size-[18px] text-[#374151]"
+                            viewBox="0 0 24 24"
+                            fill="none"
+                            stroke="currentColor"
+                            strokeWidth="1.75"
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                          >
+                            <path d={item.icon} />
+                          </svg>
+                          <span className="leading-tight">{item.label}</span>
+                        </button>
+                      ) : (
+                        <Link
+                          key={item.label}
+                          href={item.href}
+                          onClick={() => setMoreOpen(false)}
+                          className="flex flex-col items-center justify-center gap-1.5 rounded-xl px-2 py-2.5 text-center text-[11px] font-medium text-[#131619] transition-colors hover:bg-[#F4F6F9]"
+                        >
+                          <svg
+                            aria-hidden="true"
+                            className="size-[18px] text-[#374151]"
+                            viewBox="0 0 24 24"
+                            fill="none"
+                            stroke="currentColor"
+                            strokeWidth="1.75"
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                          >
+                            <path d={item.icon} />
+                          </svg>
+                          <span className="leading-tight">{item.label}</span>
+                        </Link>
+                      )
+                    )}
                   </div>
                 </div>
               )}

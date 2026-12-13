@@ -1,10 +1,10 @@
 "use client";
 
-import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { ScheduleMeetingModal } from "@/components/ScheduleMeetingModal";
 import { WorkspacePanel } from "@/components/WorkspacePanel";
-import { getRecentMeetings, getUpcomingMeetings, hostMeetingPath } from "@/lib/api";
+import { getRecentMeetings, getUpcomingMeetings, prepareHostRoomPath } from "@/lib/api";
 import type { Meeting } from "@/types/meeting";
 
 const monthYearLabel = new Intl.DateTimeFormat(undefined, {
@@ -72,6 +72,7 @@ type CalendarState =
   | { status: "ready"; meetings: Meeting[] };
 
 export default function CalendarPage() {
+  const router = useRouter();
   const [selectedDate, setSelectedDate] = useState<Date | null>(null);
   const [miniMonth, setMiniMonth] = useState<Date | null>(null);
   const [viewMode, setViewMode] = useState<ViewMode>("workweek");
@@ -581,12 +582,20 @@ export default function CalendarPage() {
                       {isEnded ? (
                         <p className="truncate font-semibold">{meeting.title}</p>
                       ) : (
-                        <Link
-                          href={hostMeetingPath(meeting.meeting_code)}
-                          className="block truncate font-semibold text-[#0B5CFF] hover:underline"
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            try {
+                              const path = await prepareHostRoomPath(meeting.meeting_code);
+                              router.push(path);
+                            } catch {
+                              router.push(`/meeting/${meeting.meeting_code}`);
+                            }
+                          }}
+                          className="block w-full truncate text-left font-semibold text-[#0B5CFF] hover:underline"
                         >
                           {meeting.title}
-                        </Link>
+                        </button>
                       )}
                       <p className="mt-0.5 truncate text-[10px] tabular-nums opacity-80">
                         {timeShortLabel.format(start)} · {meeting.duration_minutes}m

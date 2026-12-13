@@ -3,10 +3,16 @@ import { Meeting, Participant, Recording } from "@/types/meeting";
 export const PERSONAL_MEETING_ID = "9238462779";
 export const RECORDINGS_ENABLED = process.env.NEXT_PUBLIC_ENABLE_RECORDINGS === "true";
 export function hostMeetingPath(code: string, share = false) {
-  return `/meeting/${code}?host=1${share ? "&share=1" : ""}`;
+  return `/meeting/${code}${share ? "?share=1" : ""}`;
 }
 
-export const PERSONAL_ROOM_HOST_PATH = hostMeetingPath(PERSONAL_MEETING_ID);
+export class ApiError extends Error {
+  status: number;
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
+  }
+}
 
 function normalizeApiBase(raw: string): string {
   const cleaned = raw.trim().replace(/\/+$/, "");
@@ -30,6 +36,35 @@ export function getMeetingWebSocketUrl(code: string): string {
 export type Account = { id: number; name: string; email: string };
 const accountSessionKey = "meeting-center-account";
 
+function hostTokenKey(code: string) {
+  return `meeting-host-token:${code.replace(/\D/g, "")}`;
+}
+
+export function getHostToken(code: string): string | null {
+  try {
+    return window.sessionStorage.getItem(hostTokenKey(code));
+  } catch {
+    return null;
+  }
+}
+
+export function setHostToken(code: string, token: string | null | undefined) {
+  if (!token) return;
+  try {
+    window.sessionStorage.setItem(hostTokenKey(code), token);
+  } catch {
+    // Current flow continues even if sessionStorage is restricted.
+  }
+}
+
+export function clearHostToken(code: string) {
+  try {
+    window.sessionStorage.removeItem(hostTokenKey(code));
+  } catch {
+    // Ignore storage cleanup errors.
+  }
+}
+
 export function getAccountToken(): string | null {
   try {
     return window.sessionStorage.getItem(accountSessionKey);
@@ -38,13 +73,26 @@ export function getAccountToken(): string | null {
   }
 }
 
-function accountHeaders(): Record<string, string> {
+function accountHeaders(meetingCode?: string): Record<string, string> {
+  const headers: Record<string, string> = {};
   const token = getAccountToken();
-  return token ? { Authorization: `Bearer ${token}` } : {};
+  if (token) {
+    headers.Authorization = `Bearer ${token}`;
+  }
+  const hostToken = meetingCode ? getHostToken(meetingCode) : null;
+  if (hostToken) {
+    headers["X-Host-Token"] = hostToken;
+  }
+  return headers;
+}
+
+function extractMeetingCodeFromPath(path: string): string | undefined {
+  const match = path.match(/^\/api\/meetings\/(\d{10,11})(?:\/|$)/);
+  return match?.[1];
 }
 
 async function request<T>(path: string, options?: RequestInit): Promise<T> {
-  const headers = accountHeaders();
+  const headers = accountHeaders(extractMeetingCodeFromPath(path));
   if (options?.body) {
     headers["Content-Type"] = "application/json";
   }
@@ -57,7 +105,10 @@ async function request<T>(path: string, options?: RequestInit): Promise<T> {
     if (res.status === 401 && headers.Authorization && path !== "/api/auth/signin") {
       window.sessionStorage.removeItem(accountSessionKey);
     }
-    throw new Error(typeof body.detail === "string" ? body.detail : `Request failed (${res.status})`);
+    throw new ApiError(
+      res.status,
+      typeof body.detail === "string" ? body.detail : `Request failed (${res.status})`
+    );
   }
   return res.json();
 }
@@ -95,11 +146,13 @@ export function formatMeetingCode(code: string): string {
 export async function createInstantMeeting(title = "Instant Meeting") {
   const signal = AbortSignal.timeout(10_000);
   try {
-    return await request<Meeting>("/api/meetings/instant", {
+    const meeting = await request<Meeting>("/api/meetings/instant", {
       method: "POST",
       body: JSON.stringify({ title }),
       signal,
     });
+    setHostToken(meeting.meeting_code, meeting.host_token);
+    return meeting;
   } catch (error) {
     if (signal.aborted) {
       throw new Error("The meeting server took too long to respond. Try again.");
@@ -111,16 +164,18 @@ export async function createInstantMeeting(title = "Instant Meeting") {
   }
 }
 
-export function scheduleMeeting(payload: {
+export async function scheduleMeeting(payload: {
   title: string;
   description?: string;
   scheduled_at: string;
   duration_minutes: number;
 }) {
-  return request<Meeting>("/api/meetings/schedule", {
+  const meeting = await request<Meeting>("/api/meetings/schedule", {
     method: "POST",
     body: JSON.stringify(payload),
   });
+  setHostToken(meeting.meeting_code, meeting.host_token);
+  return meeting;
 }
 
 export function getUpcomingMeetings(signal?: AbortSignal) {
@@ -161,8 +216,29 @@ export async function joinMeeting(code: string, displayName: string) {
   return participant;
 }
 
-export function startMeetingAsHost(code: string) {
-  return request<Participant>(`/api/meetings/${code}/start`, { method: "POST" });
+export async function startMeetingAsHost(code: string) {
+  const host = await request<Participant>(`/api/meetings/${code}/start`, { method: "POST" });
+  setHostToken(code, host.host_token);
+  return host;
+}
+
+export async function prepareHostRoomPath(code: string, share = false): Promise<string> {
+  try {
+    await startMeetingAsHost(code);
+  } catch (error) {
+    if (!(error instanceof ApiError && error.status === 403)) {
+      throw error;
+    }
+  }
+  return hostMeetingPath(code, share);
+}
+
+export async function openPersonalRoomAsHost(): Promise<string> {
+  const code = getAccountToken()
+    ? (await getAccountPersonalRoom()).meeting_code
+    : PERSONAL_MEETING_ID;
+  await startMeetingAsHost(code);
+  return hostMeetingPath(code);
 }
 
 export function getAccountPersonalRoom() {
@@ -188,7 +264,7 @@ export function muteAllParticipants(code: string) {
 export async function removeParticipant(code: string, participantId: number) {
   const res = await fetch(
     `${API_BASE}/api/meetings/${code}/participants/${participantId}`,
-    { method: "DELETE", headers: accountHeaders() }
+    { method: "DELETE", headers: accountHeaders(code) }
   );
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));

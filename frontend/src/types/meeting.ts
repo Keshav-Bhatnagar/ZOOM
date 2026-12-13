@@ -17,6 +17,7 @@ export interface Participant {
   is_muted?: boolean;
   joined_at: string;
   left_at?: string | null;
+  host_token?: string | null;
 }
 
 export interface Meeting {
@@ -35,6 +36,7 @@ export interface Meeting {
   ended_at?: string | null;
   host?: User | null;
   participants: Participant[];
+  host_token?: string | null;
 }
 
 export interface Recording {

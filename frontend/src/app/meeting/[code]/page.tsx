@@ -14,8 +14,10 @@ import {
 import { useWebRTC } from "@/lib/useWebRTC";
 import {
   admitParticipant,
+  clearHostToken,
   endMeeting,
   formatMeetingCode,
+  getHostToken,
   getMeeting,
   getMeetingWebSocketUrl,
   getParticipants,
@@ -24,9 +26,6 @@ import {
   startMeetingAsHost,
   getAccountToken,
   getCurrentAccount,
-  getAccountPersonalRoom,
-  hostMeetingPath,
-  PERSONAL_MEETING_ID,
   RECORDINGS_ENABLED,
   muteAllParticipants,
   removeParticipant,
@@ -76,7 +75,6 @@ function MeetingRoomContent() {
   const router = useRouter();
   const code = params.code;
   const initialName = searchParams.get("name")?.trim();
-  const startAsHost = searchParams.get("host") === "1";
   const startSharing = searchParams.get("share") === "1";
   const screenStreamRef = useRef<MediaStream | null>(null);
   const [screenStream, setScreenStream] = useState<MediaStream | null>(null);
@@ -85,7 +83,7 @@ function MeetingRoomContent() {
   const [meetingLoaded, setMeetingLoaded] = useState(false);
   const [participants, setParticipants] = useState<Participant[]>([]);
   const [displayName, setDisplayName] = useState(initialName || "");
-  const [joined, setJoined] = useState(Boolean(initialName) || startAsHost);
+  const [joined, setJoined] = useState(Boolean(initialName));
   const [joining, setJoining] = useState(false);
 
   const { preferences, initialPreferences, update, saveError } = useMeetingPreferences();
@@ -359,26 +357,36 @@ function MeetingRoomContent() {
 
     async function loadMeeting() {
       try {
-        if (startAsHost && code === PERSONAL_MEETING_ID && getAccountToken()) {
-          const room = await getAccountPersonalRoom();
-          if (active) window.location.replace(hostMeetingPath(room.meeting_code, startSharing));
-          return;
-        }
+        const savedHostToken = getHostToken(code);
         const [room, account] = await Promise.all([
           getMeeting(code),
-          getAccountToken() && !startAsHost ? getCurrentAccount() : Promise.resolve(null),
+          getAccountToken() ? getCurrentAccount().catch(() => null) : Promise.resolve(null),
         ]);
         let data = room;
         if (!active) return;
 
-        if (startAsHost || account?.id === data.host_id) {
-          const host = await startMeetingAsHost(code);
-          if (!active) return;
-          setSelfParticipantId(host.id);
-          setDisplayName(host.display_name);
-          setJoined(true);
-          data = await getMeeting(code);
-        } else if ((account || initialName) && data.status !== "ended") {
+        const isSignedInOwner = account !== null && account.id === data.host_id;
+        const canEnterWithHostToken = Boolean(savedHostToken) && !initialName;
+        let enteredAsHost = false;
+
+        if (isSignedInOwner || canEnterWithHostToken) {
+          try {
+            const host = await startMeetingAsHost(code);
+            if (!active) return;
+            setSelfParticipantId(host.id);
+            setDisplayName(host.display_name);
+            setJoined(true);
+            enteredAsHost = true;
+            data = await getMeeting(code);
+          } catch (startErr) {
+            clearHostToken(code);
+            if (isSignedInOwner) {
+              throw startErr;
+            }
+          }
+        }
+
+        if (!enteredAsHost && (account || initialName) && data.status !== "ended") {
           const savedId = getJoinedGuestId(code);
           const savedGuest = data.participants.find((p) =>
             p.id === savedId && p.role === "guest" && !p.left_at &&
@@ -392,7 +400,7 @@ function MeetingRoomContent() {
           if (!savedGuest) data = await getMeeting(code);
         }
         if (!active) return;
-        if (data.status === "ended" && (account || initialName)) {
+        if (!enteredAsHost && data.status === "ended") {
           setError("This meeting has already ended");
           return;
         }
@@ -407,7 +415,7 @@ function MeetingRoomContent() {
 
     void loadMeeting();
     return () => { active = false; };
-  }, [code, initialName, startAsHost, startSharing]);
+  }, [code, initialName]);
 
   useEffect(() => {
     if (!joined || !meetingLoaded) return;
@@ -545,7 +553,12 @@ function MeetingRoomContent() {
       setSignalingFailed(false);
       if (myParticipantIdRef.current) {
         ws.send(
-          JSON.stringify({ type: "register-participant", participantId: myParticipantIdRef.current, accountToken: getAccountToken() })
+          JSON.stringify({
+            type: "register-participant",
+            participantId: myParticipantIdRef.current,
+            accountToken: getAccountToken(),
+            hostToken: getHostToken(code),
+          })
         );
       }
       ws.send(JSON.stringify({ type: "participant-joined" }));
@@ -719,10 +732,15 @@ function MeetingRoomContent() {
     if (!joined || !myParticipantId) return;
     if (wsRef.current?.readyState === WebSocket.OPEN) {
       wsRef.current.send(
-        JSON.stringify({ type: "register-participant", participantId: myParticipantId, accountToken: getAccountToken() })
+        JSON.stringify({
+          type: "register-participant",
+          participantId: myParticipantId,
+          accountToken: getAccountToken(),
+          hostToken: getHostToken(code),
+        })
       );
     }
-  }, [joined, myParticipantId]);
+  }, [code, joined, myParticipantId]);
 
   useEffect(() => {
     if (!joined) return;
