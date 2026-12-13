@@ -27,6 +27,7 @@ import {
   getAccountPersonalRoom,
   hostMeetingPath,
   PERSONAL_MEETING_ID,
+  RECORDINGS_ENABLED,
   muteAllParticipants,
   removeParticipant,
   renameParticipant,
@@ -634,7 +635,7 @@ function MeetingRoomContent() {
             sender: typeof msg.sender === "string" ? msg.sender : undefined,
           });
         } else if (
-          msg.type === "recording-state" &&
+          RECORDINGS_ENABLED && msg.type === "recording-state" &&
           msg.senderId !== annotateSenderIdRef.current
         ) {
           const recorderName = typeof msg.by === "string" && msg.by ? msg.by : "Host";
@@ -2157,20 +2158,22 @@ function MeetingRoomContent() {
             )}
           </div>
 
-          <button
-            type="button"
-            onClick={toggleRecording}
-            className={`hidden flex-col items-center gap-0.5 rounded-lg px-2 py-1 text-[11px] leading-tight transition @min-[42rem]:flex ${
-              recording
-                ? "text-red-400 hover:bg-zinc-800/80"
-                : "text-zinc-200 hover:bg-zinc-800/80"
-            }`}
-          >
-            <svg aria-hidden="true" width="18" height="17" viewBox="0 0 24 24" fill="currentColor">
-              <circle cx="12" cy="12" r="6" />
-            </svg>
-            <span>{recording ? "Stop Rec" : "Record"}</span>
-          </button>
+          {RECORDINGS_ENABLED && (
+            <button
+              type="button"
+              onClick={toggleRecording}
+              className={`hidden flex-col items-center gap-0.5 rounded-lg px-2 py-1 text-[11px] leading-tight transition @min-[42rem]:flex ${
+                recording
+                  ? "text-red-400 hover:bg-zinc-800/80"
+                  : "text-zinc-200 hover:bg-zinc-800/80"
+              }`}
+            >
+              <svg aria-hidden="true" width="18" height="17" viewBox="0 0 24 24" fill="currentColor">
+                <circle cx="12" cy="12" r="6" />
+              </svg>
+              <span>{recording ? "Stop Rec" : "Record"}</span>
+            </button>
+          )}
 
           {isHost && (
             <button
@@ -2231,10 +2234,12 @@ function MeetingRoomContent() {
                   <MeetingOverflowAction icon="reaction" onClick={() => setActivePopover("react")}>React</MeetingOverflowAction>
                 </MeetingOverflowSection>
                 <MeetingOverflowSection title="Meeting tools">
-                  <MeetingOverflowAction icon="record" active={recording} onClick={() => {
-                    setActivePopover(null);
-                    toggleRecording();
-                  }} className="@min-[42rem]:hidden">{recording ? "Stop recording" : "Record meeting"}</MeetingOverflowAction>
+                  {RECORDINGS_ENABLED && (
+                    <MeetingOverflowAction icon="record" active={recording} onClick={() => {
+                      setActivePopover(null);
+                      toggleRecording();
+                    }} className="@min-[42rem]:hidden">{recording ? "Stop recording" : "Record meeting"}</MeetingOverflowAction>
+                  )}
                   {isHost && (
                     <MeetingOverflowAction icon="shield" active={sidePanel === "host-tools"} onClick={() => {
                       setActivePopover(null);

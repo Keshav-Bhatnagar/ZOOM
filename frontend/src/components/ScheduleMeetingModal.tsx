@@ -144,6 +144,7 @@ export function ScheduleMeetingForm({
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [showBanner, setShowBanner] = useState(true);
   const [title, setTitle] = useState(`${DEFAULT_HOST_NAME}'s Zoom Meeting`);
+  const [description, setDescription] = useState("");
   const [startDate, setStartDate] = useState(initialDate ?? "");
   const [startTime, setStartTime] = useState(initialStartTime ?? "09:00");
   const [endDate, setEndDate] = useState(initialDate ?? "");
@@ -172,7 +173,6 @@ export function ScheduleMeetingForm({
   const [joinAnytime, setJoinAnytime] = useState(false);
   const [qaEnabled, setQaEnabled] = useState(false);
   const [muteUponEntry, setMuteUponEntry] = useState(false);
-  const [autoRecordLocal, setAutoRecordLocal] = useState(false);
   const [regionFilter, setRegionFilter] = useState(false);
 
   const [submitting, setSubmitting] = useState(false);
@@ -262,22 +262,11 @@ export function ScheduleMeetingForm({
       return;
     }
 
-    const metaParts: string[] = [];
-    if (meetingIdMode === "pmi") metaParts.push(`PMI ${PERSONAL_MEETING_ID}`);
-    if (repeat !== "Never") metaParts.push(`Repeat: ${repeat}`);
-    if (invitees.trim()) metaParts.push(`Invitees: ${invitees.trim()}`);
-    if (usePasscode && passcode.trim()) metaParts.push(`Passcode: ${passcode.trim()}`);
-    if (!waitingRoom) metaParts.push("Waiting Room: Off");
-    if (encryptionMode === "e2e") metaParts.push("End-to-end encryption");
-    if (autoSummary) metaParts.push("AI Summary: On");
-    if (muteUponEntry) metaParts.push("Mute upon entry");
-    if (autoRecordLocal) metaParts.push("Auto record locally");
-
     setSubmitting(true);
     try {
       const meeting = await scheduleMeeting({
         title: trimmedTitle,
-        description: metaParts.length > 0 ? metaParts.join(" · ") : undefined,
+        description: description.trim() || undefined,
         scheduled_at: startObj.toISOString(),
         duration_minutes: diffMinutes,
       });
@@ -342,18 +331,11 @@ export function ScheduleMeetingForm({
           <div className="flex items-center justify-between">
             <span className="text-[#555b62]">Meeting ID</span>
             <span className="font-mono font-semibold text-[#222325]">
-              {meetingIdMode === "pmi"
-                ? PERSONAL_MEETING_ID
-                : formatMeetingCode(created.meeting_code)}
+              {formatMeetingCode(created.meeting_code)}
             </span>
           </div>
-          {usePasscode && passcode && (
-            <div className="flex items-center justify-between">
-              <span className="text-[#555b62]">Passcode</span>
-              <span className="font-mono font-medium text-[#222325]">
-                {passcode}
-              </span>
-            </div>
+          {created.description && (
+            <p className="whitespace-pre-wrap break-words text-[#555b62]">{created.description}</p>
           )}
           <div className="flex items-center justify-between">
             <span className="text-[#555b62]">Duration</span>
@@ -636,6 +618,21 @@ export function ScheduleMeetingForm({
           onChange={(e) => setTitle(e.target.value)}
           placeholder="Add title"
           className="w-full bg-transparent text-[15px] font-bold text-[#222325] placeholder:font-medium placeholder:text-[#8a94a6] focus:outline-none"
+        />
+      </div>
+
+      <div className="mt-4">
+        <label htmlFor="schedule-meeting-description" className="mb-1.5 block text-[13px] font-semibold text-[#222325]">
+          Description <span className="font-normal text-[#555b62]">(optional)</span>
+        </label>
+        <textarea
+          id="schedule-meeting-description"
+          name="description"
+          rows={2}
+          value={description}
+          onChange={(e) => setDescription(e.target.value)}
+          placeholder="Add an agenda or meeting details"
+          className="w-full resize-y rounded-xl border border-[#dfe3e8] px-3.5 py-2 text-sm text-[#222325] placeholder:text-[#687280] focus-visible:outline-2 focus-visible:outline-[#0d6bde]"
         />
       </div>
 
@@ -993,15 +990,6 @@ export function ScheduleMeetingForm({
                       className="size-3.5 rounded border-[#d1d5db] accent-[#0d6bde]"
                     />
                     <span>Mute participants upon entry</span>
-                  </label>
-                  <label className="flex cursor-pointer items-center gap-2">
-                    <input
-                      type="checkbox"
-                      checked={autoRecordLocal}
-                      onChange={(e) => setAutoRecordLocal(e.target.checked)}
-                      className="size-3.5 rounded border-[#d1d5db] accent-[#0d6bde]"
-                    />
-                    <span>Automatically record meeting on the local computer</span>
                   </label>
                   <label className="flex cursor-pointer items-center gap-2">
                     <input

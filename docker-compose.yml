@@ -9,6 +9,7 @@ services:
       ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-http://localhost:3000}
       DATABASE_URL: ${DATABASE_URL:-sqlite:////data/zoom_clone.db}
       RECORDINGS_DIR: ${RECORDINGS_DIR:-/data/recordings}
+      ENABLE_RECORDINGS: ${ENABLE_RECORDINGS:-false}
     volumes:
       - zoom_data:/data
     restart: unless-stopped
@@ -22,6 +23,7 @@ services:
         NEXT_PUBLIC_TURN_USERNAME: ${NEXT_PUBLIC_TURN_USERNAME:-}
         NEXT_PUBLIC_TURN_CREDENTIAL: ${NEXT_PUBLIC_TURN_CREDENTIAL:-}
         NEXT_PUBLIC_ICE_SERVERS: ${NEXT_PUBLIC_ICE_SERVERS:-}
+        NEXT_PUBLIC_ENABLE_RECORDINGS: ${NEXT_PUBLIC_ENABLE_RECORDINGS:-false}
     ports:
       - "3000:3000"
     depends_on:

@@ -27,3 +27,4 @@ DATABASE_URL: str = _normalize_database_url(
     os.getenv("DATABASE_URL", "sqlite:///./zoom_clone.db")
 )
 RECORDINGS_DIR: Path = Path(os.getenv("RECORDINGS_DIR", "recordings"))
+ENABLE_RECORDINGS = os.getenv("ENABLE_RECORDINGS", "").strip().lower() == "true"

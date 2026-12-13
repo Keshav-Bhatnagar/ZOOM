@@ -1,8 +1,10 @@
 # ZOOM · Video Conferencing Workspace
 
-Start a call in one browser, send the invite to another, and admit the guest. Share a tab, mark it up together, and export what the meeting decided. This browser-based workspace was built for the Scaler SDE Fullstack Assignment, with a seeded demo and optional accounts.
+Independent Scaler SDE Fullstack Assignment demo, with a seeded workspace and optional accounts. Start a call in one browser, send the invite to another, and admit the guest. Use sample names and meeting content.
 
 [Open the deployed frontend](https://zoom-two-mu.vercel.app/) · [View the GitHub repository](https://github.com/Keshav-Bhatnagar/ZOOM) · [Run locally with SQLite](#run-it-from-a-clean-checkout)
+
+**Try it in two browsers.** Start **New meeting** and copy the invite from meeting information. Open it in a signed-out window, enter a sample name, then use **Participants → Admit** from the host window. After checking audio, choose **End → End Meeting for All** and look for the room in **Recent**.
 
 | Start with a question | Open this walkthrough | What to look for |
 | --- | --- | --- |
@@ -58,7 +60,7 @@ flowchart LR
 <details>
 <summary><strong>Second demo · Schedule a meeting and see it persist</strong></summary>
 
-1. On Home, click **Schedule**, enter a topic, and choose a future start and end. Leave at least 15 minutes between them.
+1. On Home, click **Schedule**, enter a topic and description, and choose a future start and end. Leave at least 15 minutes between them.
 2. Save. Check the confirmation for the meeting ID, duration, and invite.
 3. Return to Home and find the topic under **Upcoming**. Open **Calendar** and navigate to the scheduled time.
 4. Reload the page. The same topic and ID should remain because the schedule was saved in SQLite.
@@ -124,9 +126,9 @@ The calendar uses a mini-month picker, previous and next week navigation, a Toda
 <details>
 <summary><strong>What the advanced scheduling fields currently do</strong></summary>
 
-The form captures the core schedule. The API accepts an optional free-text `description`. The scheduler has no dedicated input for it and uses the field for a summary of selected options.
+The form captures the core schedule and allows a free-text **Description**. The API stores the entered text with the meeting and returns it in meeting details. Invite links expose meeting details to guests, so use the description for shareable agenda notes.
 
-Repeat, invitee text, Personal Meeting ID selection, and passcode choices can appear as metadata in the description. Saving a meeting still generates its own ID. The advanced controls include settings that are UI or metadata only, such as recurrence, passcode enforcement, invite delivery, calendar-provider sync, encryption presets, and automatic recording. Use the live room controls for actual in-meeting moderation. Use the public invite link to deliver an invite.
+Saving a meeting generates its own ID. Advanced choices such as recurrence, invitees, and encryption presets are form previews. The scheduler sends only the core schedule and the user’s description. Use the live room controls for in-meeting moderation and share the generated invite link directly.
 
 </details>
 
@@ -142,7 +144,7 @@ The room places video and audio first, with details and moderation reachable fro
 | **Chat** | Send text to connected participants in the current room | Toolbar or **More → People** |
 | **React** | Show an emoji with a sender name. Preferences control animation and tone. | Toolbar or **More → People** |
 | **Share** | Pick a tab, window, or display, or open a shared whiteboard | Toolbar |
-| **Record meeting** | Capture the initiating browser’s available local tracks into a WebM file | Toolbar or **More → Meeting tools** |
+| **Record meeting** | Capture the initiating browser’s available local tracks into a WebM file | Toolbar or **More → Meeting tools** in a recording-enabled local instance |
 | **Host tools** | Rename yourself, surface meeting controls, and manage participant permissions | Toolbar or **More → Meeting tools** |
 | **Preferences** | Show captions and open meeting settings | **More → Preferences** |
 | **End / Leave** | Leave the room or end it for everyone as host | Toolbar |
@@ -170,7 +172,7 @@ Gallery and speaker layouts offer different ways to organize the stage. The room
 
 **Annotate.** Open **Annotate** on the shared stage. The toolbar includes pointer, pen, stamps, spotlight, eraser, color and stroke size, undo, redo, clear, and saving an annotated image. Where participant annotation is enabled, drawing operations can appear on other clients over the same source. Pointer movement, spotlight, and undo/redo operate locally. The shared operations include pen/eraser segments, stamps, and clear. A whiteboard uses the same annotation surface without a captured video source. The presenter can allow or revoke viewer annotation from the share controls. To see both sides, draw first as presenter, then enable **Allow Annotate** and try drawing from the guest window.
 
-**Record.** Start and stop recording from the toolbar or More menu. The browser uses the presenter’s local capture or camera and available microphone, broadcasts recording status, then uploads the finished WebM. The recording contains only the initiating client’s selected local sources.
+**Record.** Recording is disabled by default for the public demo. If enabled in a trusted local environment, start and stop recording from the toolbar or More menu. The browser uses the presenter’s local capture or camera and available microphone, broadcasts recording status, then uploads the finished WebM.
 
 ### Captions, transcript, and takeaways
 
@@ -721,7 +723,7 @@ The default workspace deliberately allows evaluators to act as the seeded owner 
 | **Authentication** | Optional password-based signup, sign-in, expired-session rejection, and sign-out revocation. | No account verification, password reset, or organization identity provider. Demo host authority intentionally uses the default account. |
 | **Meeting authority** | Backend owner checks for start, end, admit, remove, mute-all, and host rename. | Schedule metadata such as passcodes, repeat rules, encryption presets, and persisted room-lock policy are outside enforcement. |
 | **Room messaging** | Room-based WebSocket fan-out and checks on selected host events. | Guest registration and ordinary room messages assume a trusted demo context. |
-| **Recording access** | Files and metadata are stored per meeting. The static route serves the files. | Treat recordings on a public demo as sample material. There is no per-file authenticated download gate in that static route. |
+| **Recording access** | Recording endpoints and static serving are disabled by default. | Enable them only in a trusted local environment. The optional static route has no per-file authenticated download gate. |
 | **Local browser features** | Chat threads, contacts, notes, and settings can persist in one browser. | These stores are scoped to the browser profile and origin. |
 | **Speech and media** | Device handling, remote audio, and browser recognition with recovery UI. | Browser support, autoplay, input signal, network access, and installed language packs affect real-device results. Browser recognition may rely on a browser-provided online service. |
 
@@ -765,6 +767,8 @@ For the assignment, **SQLite stays the database**. On a deployed backend, put th
 | `ALLOWED_ORIGINS` | Backend | Comma-separated allowed browser origins for REST CORS. The configured frontend origin is included. |
 | `DATABASE_URL` | Backend | `sqlite:///./zoom_clone.db` locally. An example on a mounted volume is `sqlite:////data/zoom_clone.db`. |
 | `RECORDINGS_DIR` | Backend | `recordings` locally. An example on a mounted volume is `/data/recordings`. |
+| `ENABLE_RECORDINGS` | Backend | Set to `true` to enable recording uploads, listings, and static downloads on a trusted local instance. Defaults to off. |
+| `NEXT_PUBLIC_ENABLE_RECORDINGS` | Frontend build/dev process | Set to `true` to show recording controls on a trusted local instance. Defaults to off. Enable it together with the backend flag. |
 | `PORT` | Backend container | `8000` by default. Uvicorn binds the container to all interfaces. |
 | `NEXT_OUTPUT` | Frontend container build | `standalone` in the Dockerfile to produce its Node server artifact. |
 
@@ -794,7 +798,7 @@ The verification rows below give a concrete way to evaluate each flow against th
 | Dashboard | [Home](http://localhost:3000/) | The three actions are easy to find. Upcoming and Recent show API data and communicate loading, empty, or failed requests. |
 | Instant meeting | New meeting | The server generates a fresh ID and invite, then the owner enters as host. |
 | Guest join | Join dialog or invite link in a separate browser | An invalid code produces a clear error. An anonymous guest supplies a name and arrives in the waiting room. The guest stays a guest when using the host’s name. |
-| Schedule | Schedule dialog or weekly calendar | Save a future date and duration, open its invite, and confirm it remains in Upcoming on refresh. The free-text description remains API-only in the current UI. |
+| Schedule | Schedule dialog or weekly calendar | Save a description with a future date and duration. Open the generated invite and verify the meeting and description remain available after reload. |
 | Data model | [Models](backend/app/models.py) and [schema diagram](#sqlite-schema-and-persistence) | A meeting has an owner, many possible participants, and separate attendance and recording records. |
 | Responsive bonus | Narrow desktop or mobile viewport | Open Participants, confirm primary controls stay visible, and find collapsed controls under More. |
 | Account bonus | [Sign-in screen](http://localhost:3000/signin) | Sign up, sign out, sign in, and verify the account’s meeting ownership and Personal Room. |

@@ -1,6 +1,7 @@
 import { Meeting, Participant, Recording } from "@/types/meeting";
 
 export const PERSONAL_MEETING_ID = "9238462779";
+export const RECORDINGS_ENABLED = process.env.NEXT_PUBLIC_ENABLE_RECORDINGS === "true";
 export function hostMeetingPath(code: string, share = false) {
   return `/meeting/${code}?host=1${share ? "&share=1" : ""}`;
 }

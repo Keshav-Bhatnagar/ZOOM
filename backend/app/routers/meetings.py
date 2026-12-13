@@ -18,6 +18,7 @@ from app.schemas import (
 )
 
 router = APIRouter(prefix="/api/meetings", tags=["meetings"])
+recording_router = APIRouter(prefix="/api/meetings", tags=["recordings"])
 
 
 @router.post("/instant", response_model=MeetingOut, status_code=status.HTTP_201_CREATED)
@@ -130,7 +131,7 @@ def end_meeting(code: str, db: Session = Depends(get_db), account: User | None =
     return crud.end_meeting(db, code)
 
 
-@router.post("/{code}/recordings", response_model=RecordingOut, status_code=status.HTTP_201_CREATED)
+@recording_router.post("/{code}/recordings", response_model=RecordingOut, status_code=status.HTTP_201_CREATED)
 async def upload_recording(
     code: str,
     file: UploadFile = File(...),
@@ -159,7 +160,7 @@ async def upload_recording(
     return rec
 
 
-@router.get("/{code}/recordings", response_model=list[RecordingOut])
+@recording_router.get("/{code}/recordings", response_model=list[RecordingOut])
 def list_recordings(code: str, db: Session = Depends(get_db)):
     """List all recordings for a meeting."""
     meeting = crud.get_meeting_by_code(db, code)
