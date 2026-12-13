@@ -315,10 +315,12 @@ sequenceDiagram
 ZOOM/
 ├── docs/
 │   └── screenshots/                     # Verified screenshots embedded in README
+├── docker-compose.yml                   # Local / VPS container stack with persistent volume
 ├── backend/
 │   ├── app/
+│   │   ├── config.py                    # Env-driven CORS, FRONTEND_URL, DATABASE_URL & RECORDINGS_DIR
 │   │   ├── main.py                      # FastAPI app, CORS, StaticFiles(/recordings), lifespan seed
-│   │   ├── database.py                  # SQLAlchemy engine, PRAGMA foreign_keys=ON, get_db dependency
+│   │   ├── database.py                  # SQLAlchemy engine (SQLite FK PRAGMA / Postgres-compatible)
 │   │   ├── models.py                    # ORM models: User, Meeting, Participant, Recording
 │   │   ├── schemas.py                   # Pydantic v2 validation + computed invite_link
 │   │   ├── crud.py                      # Business logic, 10-digit code generator, host enforcement
@@ -327,8 +329,12 @@ ZOOM/
 │   │       ├── meetings.py              # REST endpoints (/api/meetings/*)
 │   │       └── ws.py                    # RoomManager WebSocket server (/ws/meetings/{code})
 │   ├── recordings/                      # Saved .webm uploads served at /recordings/*
+│   ├── .env.example                     # Backend environment template
+│   ├── Dockerfile                       # Single-worker Uvicorn container ($PORT-aware)
 │   └── requirements.txt
 └── frontend/
+    ├── .env.example                     # Frontend API & WebRTC TURN environment template
+    ├── Dockerfile                       # Multi-stage Next.js standalone production image
     └── src/
         ├── app/
         │   ├── page.tsx                 # Workplace Home Hub
@@ -493,7 +499,7 @@ stateDiagram-v2
 | **🔐 Identity & Auth** | Seeded default host `"Alex Johnson"` + name-based host check | Evaluable out of the box, not suitable for untrusted multi-tenant auth | Enforce **OAuth2 / JWT** authentication, HTTP-only session cookies, and server-verified host ownership checks on moderation routes |
 
 ### 📌 Scope Notes
-- `MeetingOut.invite_link` in `backend/app/schemas.py` formats `http://localhost:3000/meeting/{meeting_code}` directly for local verification (`window.location.origin` is used when copying invite links on the frontend).
+- `MeetingOut.invite_link` in `backend/app/schemas.py` reads `FRONTEND_URL` from `backend/app/config.py` (defaulting to `http://localhost:3000`; `window.location.origin` is used when copying invite links on the frontend).
 - Interactive OS screen picking (`navigator.mediaDevices.getDisplayMedia`) and Web Speech API captions depend on desktop Chromium browser permissions and capabilities.
 - `/chat` and `/contacts` pages persist demo collections in browser `localStorage` via `useLocalCollection` while escalating directly into live backend meetings.
 
@@ -539,7 +545,24 @@ npm run build
 
 # Backend syntax verification
 cd ..\backend
-.\.venv\Scripts\python -m py_compile app\main.py app\models.py app\schemas.py app\crud.py app\routers\meetings.py app\routers\ws.py
+.\.venv\Scripts\python -m py_compile app\config.py app\main.py app\models.py app\schemas.py app\crud.py app\routers\meetings.py app\routers\ws.py
 ```
+
+### 4. Deploy to Production (`Vercel + Railway/Render` or `Docker Compose`)
+
+- **Option A — Vercel (Frontend) + Railway / Render (Backend)**:
+  1. Deploy `backend/Dockerfile` as an always-on single-worker Web Service (`--workers 1` keeps in-memory WebSocket rooms consistent), mount a persistent volume at `/data`, and configure `backend/.env.example` vars:
+     - `FRONTEND_URL=https://your-app.vercel.app`
+     - `ALLOWED_ORIGINS=https://your-app.vercel.app`
+     - `DATABASE_URL=sqlite:////data/zoom_clone.db`
+     - `RECORDINGS_DIR=/data/recordings`
+  2. Deploy `frontend/` to Vercel and set `frontend/.env.example` vars:
+     - `NEXT_PUBLIC_API_URL=https://your-backend-service.example` (`https://` automatically upgrades signaling WebSockets to `wss://`)
+     - `NEXT_PUBLIC_TURN_URL`, `NEXT_PUBLIC_TURN_USERNAME`, `NEXT_PUBLIC_TURN_CREDENTIAL` (recommended for internet calls across strict NAT/firewalls)
+- **Option B — Docker Compose (Single VPS + Caddy/Nginx HTTPS)**:
+  ```powershell
+  docker compose up --build -d
+  ```
+  Both SQLite (`zoom_clone.db`) and `.webm` recordings persist cleanly inside the `zoom_data` volume at `/data`.
 
 </keshavBhatnagar>
