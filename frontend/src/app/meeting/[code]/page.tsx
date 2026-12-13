@@ -2577,12 +2577,21 @@ function MeetingRoomContent() {
             (() => {
               const takeaways = extractMeetingTakeaways(transcript);
               const handleDownloadSummary = () => {
-                const content = formatTakeawaysText(takeaways, transcript);
+                const content = formatTakeawaysText(takeaways, transcript, {
+                  title: meeting?.title || "Zoom Meeting",
+                  meetingCode: formatMeetingCode(code),
+                  durationLabel: formatTimer(elapsedSeconds),
+                  participants: admittedParticipants.map(
+                    (p) => `${p.display_name} (${p.role})`
+                  ),
+                  notesText,
+                  chatMessages: messages,
+                });
                 const blob = new Blob([content], { type: "text/plain;charset=utf-8" });
                 const url = URL.createObjectURL(blob);
                 const a = document.createElement("a");
                 a.href = url;
-                a.download = `meeting-${code}-takeaways.txt`;
+                a.download = `meeting-${code}-ai-summary.txt`;
                 a.click();
                 URL.revokeObjectURL(url);
               };
@@ -2669,6 +2678,31 @@ function MeetingRoomContent() {
                       </div>
 
                       <div className="min-h-0 flex-1 space-y-3 overflow-y-auto pr-1">
+                        {takeaways.summary.length > 0 && (
+                          <div className="rounded-lg border border-violet-500/25 bg-violet-950/20 p-2.5">
+                            <div className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-violet-300">
+                              AI Summary Highlights
+                            </div>
+                            {takeaways.topics.length > 0 && (
+                              <div className="mb-1.5 flex flex-wrap gap-1">
+                                {takeaways.topics.map((topic) => (
+                                  <span
+                                    key={topic}
+                                    className="rounded-full bg-violet-500/20 px-2 py-0.5 text-[10px] font-medium text-violet-200"
+                                  >
+                                    {topic}
+                                  </span>
+                                ))}
+                              </div>
+                            )}
+                            <ul className="space-y-1 text-zinc-200">
+                              {takeaways.summary.map((line, idx) => (
+                                <li key={`sum-${idx}`}>• {line}</li>
+                              ))}
+                            </ul>
+                          </div>
+                        )}
+
                         {takeaways.decisions.length > 0 && (
                           <div className="rounded-lg border border-emerald-500/25 bg-emerald-950/20 p-2.5">
                             <div className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-emerald-400">
@@ -2758,7 +2792,11 @@ function MeetingRoomContent() {
                         <button
                           type="button"
                           onClick={handleDownloadSummary}
-                          disabled={transcript.length === 0}
+                          disabled={
+                            transcript.length === 0 &&
+                            !notesText.trim() &&
+                            messages.length === 0
+                          }
                           className="rounded-lg bg-[#0B5CFF] px-2.5 py-1.5 font-semibold text-white hover:bg-[#0047D1] disabled:opacity-50"
                         >
                           Export Summary

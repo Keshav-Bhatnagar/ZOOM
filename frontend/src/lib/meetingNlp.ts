@@ -22,6 +22,17 @@ export interface MeetingTakeaways {
   actions: TakeawayItem[];
   questions: TakeawayItem[];
   summary: string[];
+  topics: string[];
+  keyDetails: string[];
+}
+
+export interface MeetingSummaryContext {
+  title?: string;
+  meetingCode?: string;
+  durationLabel?: string;
+  participants?: string[];
+  notesText?: string;
+  chatMessages?: { sender: string; text: string }[];
 }
 
 const DEVANAGARI_DIGITS: Record<string, string> = {
@@ -242,9 +253,37 @@ function splitClauses(normalized: string): string[] {
     .filter((c) => c.length >= 4);
 }
 
+const STOP_WORDS = new Set([
+  "the", "a", "an", "is", "am", "are", "was", "were", "be", "been", "being",
+  "to", "of", "in", "on", "at", "for", "with", "by", "from", "as", "it",
+  "this", "that", "these", "those", "we", "you", "they", "he", "she", "i",
+  "my", "our", "your", "their", "me", "us", "do", "does", "did", "have",
+  "has", "had", "can", "could", "should", "would", "may", "might", "and",
+  "or", "but", "if", "so", "than", "then", "very", "just", "now", "here",
+  "there", "hello", "hi", "hey", "ok", "okay", "yes", "yeah", "no", "not",
+  "please", "thanks", "thank", "hai", "hain", "ho", "tha", "the", "ka",
+  "ki", "ke", "ko", "se", "me", "mein", "par", "pe", "aur", "kya", "aap",
+  "aapka", "hum", "tum", "ye", "vo", "kar", "rahe", "raha", "rahi", "bhi",
+  "hi", "toh", "ji", "achcha", "accha", "naam", "mean", "what", "why", "how",
+]);
+
+function extractContentTokens(clause: string): string[] {
+  return clause
+    .toLowerCase()
+    .replace(/[^a-z0-9\u0900-\u097f\s]/gi, " ")
+    .split(/\s+/)
+    .filter((tok) => tok.length >= 2 && !STOP_WORDS.has(tok));
+}
+
+function isNearDuplicate(candidate: string, existing: string[]): boolean {
+  const normCandidate = candidate.toLowerCase();
+  return existing.some((item) => stringSimilarity(normCandidate, item.toLowerCase()) >= 0.78);
+}
+
 /**
- * Extract structured Decisions, Action Items, Questions/Blockers, and Summary
- * bullets from live transcript entries using phonetic + Levenshtein matching.
+ * Extract structured Decisions, Action Items, Questions/Blockers, Topics,
+ * Key Details (numbers/timelines), and an extractive AI Summary ranked by
+ * TF keyword importance + intent signals.
  */
 export function extractMeetingTakeaways(
   entries: TranscriptEntry[]
@@ -252,46 +291,146 @@ export function extractMeetingTakeaways(
   const decisions: TakeawayItem[] = [];
   const actions: TakeawayItem[] = [];
   const questions: TakeawayItem[] = [];
-  const summary: string[] = [];
-  const seen = new Set<string>();
+  const keyDetails: string[] = [];
+  const seenClauses: string[] = [];
+  const wordFreq = new Map<string, number>();
+
+  interface ScoredCandidate {
+    owner: string;
+    text: string;
+    intentBoost: number;
+    contentTokens: string[];
+    hasNumberOrTime: boolean;
+  }
+  const candidates: ScoredCandidate[] = [];
 
   for (const entry of entries) {
     const clauses = splitClauses(entry.text);
     for (const clause of clauses) {
-      const dedupeKey = clause.toLowerCase();
-      if (seen.has(dedupeKey)) continue;
-      seen.add(dedupeKey);
+      if (isNearDuplicate(clause, seenClauses)) continue;
+      seenClauses.push(clause);
 
-      const tokens = clause
+      const rawTokens = clause
         .toLowerCase()
         .replace(/[^a-z0-9\u0900-\u097f\s?]/gi, " ")
         .split(/\s+/)
         .filter(Boolean);
+      const contentTokens = extractContentTokens(clause);
+      for (const tok of contentTokens) {
+        if (!/^\d+$/.test(tok)) {
+          wordFreq.set(tok, (wordFreq.get(tok) ?? 0) + 1);
+        }
+      }
 
-      if (clause.includes("?") || matchesKeywordTier(tokens, QUESTION_KEYWORDS)) {
-        questions.push({ owner: entry.sender, text: clause });
-      } else if (matchesKeywordTier(tokens, DECISION_KEYWORDS)) {
+      const isQuestion = clause.includes("?") || matchesKeywordTier(rawTokens, QUESTION_KEYWORDS);
+      const isDecision = matchesKeywordTier(rawTokens, DECISION_KEYWORDS);
+      const isAction = matchesKeywordTier(rawTokens, ACTION_KEYWORDS);
+      const hasNumberOrTime = /\b\d+(?:\s*(?:am|pm|hrs?|hours?|mins?|minutes?|days?|weeks?|%|rs|inr|\$))?\b/i.test(clause);
+
+      let intentBoost = 0;
+      if (isDecision) {
         decisions.push({ owner: entry.sender, text: clause });
-      } else if (matchesKeywordTier(tokens, ACTION_KEYWORDS)) {
+        intentBoost = 4;
+      } else if (isAction) {
         actions.push({ owner: entry.sender, text: clause });
-      } else if (tokens.length >= 4 && summary.length < 8) {
-        summary.push(`${entry.sender}: ${clause}`);
+        intentBoost = 3;
+      } else if (isQuestion) {
+        questions.push({ owner: entry.sender, text: clause });
+        intentBoost = 2;
+      }
+
+      if (hasNumberOrTime && contentTokens.length >= 2) {
+        const line = `${entry.sender}: ${clause}`;
+        if (!isNearDuplicate(line, keyDetails)) {
+          keyDetails.push(line);
+        }
+      }
+
+      // Skip low-information greetings/chatter from executive summary unless intent-bearing
+      if (intentBoost > 0 || contentTokens.length >= 3) {
+        candidates.push({
+          owner: entry.sender,
+          text: clause,
+          intentBoost,
+          contentTokens,
+          hasNumberOrTime,
+        });
       }
     }
   }
 
-  return { decisions, actions, questions, summary };
+  const topics = Array.from(wordFreq.entries())
+    .filter(([word]) => word.length >= 3)
+    .sort((a, b) => b[1] - a[1] || b[0].length - a[0].length)
+    .slice(0, 6)
+    .map(([word]) => word);
+
+  const scored = candidates
+    .map((cand) => {
+      const tfScore = cand.contentTokens.reduce(
+        (sum, tok) => sum + (wordFreq.get(tok) ?? 1),
+        0
+      );
+      const score =
+        tfScore +
+        cand.intentBoost * 2 +
+        (cand.hasNumberOrTime ? 3 : 0) +
+        Math.min(4, cand.contentTokens.length * 0.5);
+      return { ...cand, score };
+    })
+    .sort((a, b) => b.score - a.score);
+
+  const summary: string[] = [];
+  for (const item of scored) {
+    if (summary.length >= 5) break;
+    const formatted = `${item.owner}: ${item.text}`;
+    if (!isNearDuplicate(formatted, summary)) {
+      summary.push(formatted);
+    }
+  }
+
+  return { decisions, actions, questions, summary, topics, keyDetails };
 }
 
 export function formatTakeawaysText(
   takeaways: MeetingTakeaways,
-  entries: TranscriptEntry[]
+  entries: TranscriptEntry[],
+  context: MeetingSummaryContext = {}
 ): string {
-  const sections: string[] = ["=== MEETING TAKEAWAYS ==="];
+  const sections: string[] = [];
+  const exportedAt = new Date().toLocaleString([], {
+    dateStyle: "medium",
+    timeStyle: "short",
+  });
 
+  if (context.title || context.meetingCode || context.participants?.length) {
+    sections.push("=== AI MEETING SUMMARY ===");
+    if (context.title) sections.push(`Meeting: ${context.title}`);
+    if (context.meetingCode) sections.push(`Meeting ID: ${context.meetingCode}`);
+    sections.push(`Generated: ${exportedAt}`);
+    if (context.durationLabel) sections.push(`Duration: ${context.durationLabel}`);
+    if (context.participants?.length) {
+      sections.push(`Participants (${context.participants.length}): ${context.participants.join(", ")}`);
+    }
+    if (takeaways.topics.length) {
+      sections.push(`Key Topics: ${takeaways.topics.join(" · ")}`);
+    }
+  } else {
+    sections.push("=== MEETING TAKEAWAYS ===");
+    if (takeaways.topics.length) {
+      sections.push(`Key Topics: ${takeaways.topics.join(" · ")}`);
+    }
+  }
+
+  if (takeaways.summary.length) {
+    sections.push(
+      "\nExecutive Summary (Essential Takeaways):",
+      ...takeaways.summary.map((s) => `- ${s}`)
+    );
+  }
   if (takeaways.decisions.length) {
     sections.push(
-      "\nDecisions:",
+      "\nDecisions Made:",
       ...takeaways.decisions.map((d) => `- [${d.owner}] ${d.text}`)
     );
   }
@@ -303,14 +442,26 @@ export function formatTakeawaysText(
   }
   if (takeaways.questions.length) {
     sections.push(
-      "\nOpen Questions / Blockers:",
+      "\nOpen Questions & Blockers:",
       ...takeaways.questions.map((q) => `- [${q.owner}] ${q.text}`)
     );
   }
-  if (takeaways.summary.length) {
-    sections.push("\nKey Highlights:", ...takeaways.summary.map((s) => `- ${s}`));
+  if (takeaways.keyDetails.length) {
+    sections.push(
+      "\nKey Numbers, Dates & Commitments:",
+      ...takeaways.keyDetails.map((k) => `- ${k}`)
+    );
   }
-  if (entries.length) {
+  if (context.chatMessages?.length) {
+    sections.push(
+      "\nIn-Meeting Chat Highlights:",
+      ...context.chatMessages.slice(-15).map((m) => `- ${m.sender}: ${m.text}`)
+    );
+  }
+  if (context.notesText?.trim()) {
+    sections.push("\nPersonal Meeting Notes:", context.notesText.trim());
+  }
+  if (entries.length && !context.meetingCode) {
     sections.push(
       "\n=== TRANSCRIPT ===",
       ...entries.map((e) => `[${e.timestamp}] ${e.sender}: ${e.text}`)
