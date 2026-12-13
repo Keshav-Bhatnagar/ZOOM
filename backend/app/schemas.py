@@ -2,6 +2,8 @@ from datetime import datetime
 from typing import Literal, Optional
 from pydantic import BaseModel, Field, computed_field
 
+from app.config import FRONTEND_URL
+
 
 class UserOut(BaseModel):
     id: int
@@ -85,7 +87,7 @@ class MeetingOut(BaseModel):
     @computed_field
     @property
     def invite_link(self) -> str:
-        return f"http://localhost:3000/meeting/{self.meeting_code}"
+        return f"{FRONTEND_URL}/meeting/{self.meeting_code}"
 
     model_config = {"from_attributes": True}
 

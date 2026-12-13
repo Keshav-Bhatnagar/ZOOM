@@ -1,9 +1,9 @@
 from datetime import datetime, timezone
-from pathlib import Path
 from fastapi import APIRouter, Depends, File, UploadFile, status
 from sqlalchemy.orm import Session
 
 from app import crud
+from app.config import RECORDINGS_DIR
 from app.database import get_db
 from app.models import Recording
 from app.schemas import (
@@ -102,12 +102,11 @@ async def upload_recording(
 ):
     """Save a meeting recording (.webm) to disk and record metadata in SQLite."""
     meeting = crud.get_meeting_by_code(db, code)
-    recordings_dir = Path("recordings")
-    recordings_dir.mkdir(exist_ok=True)
+    RECORDINGS_DIR.mkdir(parents=True, exist_ok=True)
 
     ts = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
     filename = f"{meeting.meeting_code}_{ts}.webm"
-    dest = recordings_dir / filename
+    dest = RECORDINGS_DIR / filename
 
     content = await file.read()
     dest.write_bytes(content)

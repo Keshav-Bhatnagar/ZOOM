@@ -1,9 +1,9 @@
 from contextlib import asynccontextmanager
-from pathlib import Path
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
+from app.config import ALLOWED_ORIGINS, RECORDINGS_DIR
 from app.database import Base, SessionLocal, engine
 from app.routers import meetings, ws
 from app.seed import seed_database
@@ -24,15 +24,15 @@ app = FastAPI(title="Zoom Clone API", version="1.0.0", lifespan=lifespan)
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:3000"],
-    allow_credentials=True,
+    allow_origins=ALLOWED_ORIGINS,
+    allow_credentials="*" not in ALLOWED_ORIGINS,
     allow_methods=["*"],
     allow_headers=["*"],
 )
 
 
-Path("recordings").mkdir(exist_ok=True)
-app.mount("/recordings", StaticFiles(directory="recordings"), name="recordings")
+RECORDINGS_DIR.mkdir(parents=True, exist_ok=True)
+app.mount("/recordings", StaticFiles(directory=str(RECORDINGS_DIR)), name="recordings")
 app.include_router(meetings.router)
 app.include_router(ws.router)
 
