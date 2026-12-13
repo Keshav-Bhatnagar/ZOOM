@@ -83,11 +83,8 @@ export function useMeetingCaptions({
         return;
       }
 
-      const supported = Constructor.available
-        ? await Constructor.available({ langs: [language], processLocally: true }).catch(() => "unavailable")
-        : "unavailable";
-      if (disposed) return;
-      const local = supported === "available";
+      const supported: string = "unavailable";
+      const local = false;
       let recognition: Recognition;
       try {
         recognition = new Constructor();
@@ -105,7 +102,6 @@ export function useMeetingCaptions({
       let directMicrophone = useSystemMicrophone && !local;
       let switchingToDirectMic = false;
       let flushRequested = false;
-      let heardSpeech = false;
       let receivedWords = false;
       let receivedFinal = false;
       let heardAt = 0;
@@ -127,7 +123,6 @@ export function useMeetingCaptions({
 
       function start() {
         if (disposed || terminal || input.readyState !== "live") return;
-        heardSpeech = false;
         receivedWords = false;
         receivedFinal = false;
         heardAt = 0;
@@ -157,7 +152,6 @@ export function useMeetingCaptions({
       };
       recognition.onspeechstart = () => {
         if (disposed || terminal) return;
-        heardSpeech = true;
         receivedWords = false;
         receivedFinal = false;
         heardAt ||= Date.now();
@@ -165,12 +159,12 @@ export function useMeetingCaptions({
       };
       recognition.onspeechend = () => {
         if (disposed || terminal || receivedFinal || flushRequested) return;
-        // Some recognition engines only emit a result after the audio segment is finalized.
+        // Briefly finalize segment only if the engine hasn't emitted a final result yet.
         finalize = window.setTimeout(() => {
           if (disposed || terminal || receivedFinal || flushRequested) return;
           flushRequested = true;
           try { recognition.stop(); } catch { /* The browser already ended this segment. */ }
-        }, 1000);
+        }, 250);
       };
       recognition.onresult = (event) => {
         if (disposed || terminal) return;
@@ -205,38 +199,29 @@ export function useMeetingCaptions({
           directMicrophone = true;
           switchingToDirectMic = false;
           setStatus("Retrying with the system microphone…");
-          restart = window.setTimeout(start, 250);
+          restart = window.setTimeout(start, 80);
           return;
         }
-        if (heardSpeech && !receivedWords) {
-          idleEnds += 1;
-          if (idleEnds >= 4) {
-            fail("no-transcript");
-            return;
-          }
-        } else {
-          idleEnds = Math.min(idleEnds + 1, 5);
-        }
-        restart = window.setTimeout(start, Math.min(2000, 350 * idleEnds));
+        idleEnds = Math.min(idleEnds + 1, 5);
+        restart = window.setTimeout(start, receivedWords ? 80 : Math.min(800, 150 * idleEnds));
       };
       watchdog = window.setInterval(() => {
         if (!listeningSince || terminal) return;
         if (signal.current && !receivedWords) heardAt ||= Date.now();
-        if (!receivedWords && heardAt && Date.now() - heardAt >= 8000) {
+        if (!receivedWords && heardAt && Date.now() - heardAt >= 12000) {
           heardAt = 0;
           if (!directMicrophone && useSystemMicrophone) {
             directMicrophone = true;
             switchingToDirectMic = true;
             setStatus("Retrying with the system microphone…");
-            try { recognition.abort(); } catch { fail("no-transcript"); }
+            try { recognition.abort(); } catch { /* ignore */ }
           } else {
-            fail("no-transcript");
-            try { recognition.abort(); } catch { /* Already stopped. */ }
+            setStatus("Listening… (if no words appear, check caption language or try Chrome/Edge)");
           }
         } else if (!receivedWords && !heardAt && Date.now() - listeningSince >= 10000) {
           setStatus("No speech detected yet. Speak into your microphone or check your input level in Audio settings.");
         }
-      }, 500);
+      }, 1000);
       start();
     }
 

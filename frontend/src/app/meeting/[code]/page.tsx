@@ -39,6 +39,7 @@ import { MeetingMediaControl } from "@/components/MeetingMediaControl";
 import { MeetingOverflowAction, MeetingOverflowSection } from "@/components/MeetingOverflowMenu";
 import { MeetingSettings, type SettingsSection } from "@/components/MeetingSettings";
 import { useMeetingDevices } from "@/lib/useMeetingDevices";
+import { useMeetingCaptions } from "@/lib/useMeetingCaptions";
 import { useMeetingMedia } from "@/lib/useMeetingMedia";
 import { useMeetingPreferences } from "@/lib/useMeetingPreferences";
 
@@ -438,45 +439,16 @@ function MeetingRoomContent() {
     URL.revokeObjectURL(url);
   };
 
-  useEffect(() => {
-    if (!joined || !captionsOn) return;
-    let active = true;
-    const SpeechRecognition =
-      (window as unknown as { SpeechRecognition?: new () => unknown; webkitSpeechRecognition?: new () => unknown })
-        .SpeechRecognition ||
-      (window as unknown as { webkitSpeechRecognition?: new () => unknown })
-        .webkitSpeechRecognition;
-    if (!SpeechRecognition) {
-      const t = window.setTimeout(() => {
-        setCaptionText("Live captions are not supported in this browser.");
-        setCaptionSpeaker("");
-      }, 0);
-      return () => window.clearTimeout(t);
-    }
-    const recognition = new SpeechRecognition() as {
-      continuous: boolean;
-      interimResults: boolean;
-      lang: string;
-      onresult: ((e: {
-        resultIndex?: number;
-        results: ArrayLike<ArrayLike<{ transcript: string }> & { isFinal?: boolean }>;
-      }) => void) | null;
-      onend: (() => void) | null;
-      start: () => void;
-      stop: () => void;
-    };
-    recognition.continuous = true;
-    recognition.interimResults = true;
-    recognition.lang = captionLang;
-    recognition.onresult = (event) => {
-      const idx = event.resultIndex ?? event.results.length - 1;
-      const result = event.results[idx];
-      if (!result || !result[0]) return;
-      const raw = result[0].transcript;
+  const recognition = useMeetingCaptions({
+    enabled: mediaReady && captionsOn,
+    track: microphone.stream?.getAudioTracks()[0] ?? null,
+    useSystemMicrophone: microphoneId === "",
+    microphoneHasSignal: isSpeaking,
+    language: captionLang,
+    onResult: (raw, isFinal) => {
       const normalized = normalizeTranscriptText(raw);
       if (!normalized) return;
       const speaker = displayName || "You";
-      const isFinal = Boolean(result.isFinal);
       setCaptionText(normalized);
       setCaptionSpeaker(speaker);
       if (wsRef.current?.readyState === WebSocket.OPEN) {
@@ -509,34 +481,14 @@ function MeetingRoomContent() {
           },
         ]);
       }
-    };
-    recognition.onend = () => {
-      if (!active) return;
-      try {
-        recognition.start();
-      } catch {
-        // ignore if already stopped or browser denies restart
-      }
-    };
-    try {
-      recognition.start();
-    } catch {
-      const t = window.setTimeout(() => {
-        setCaptionText("Could not start speech recognition.");
-        setCaptionSpeaker("");
-      }, 0);
-      return () => window.clearTimeout(t);
-    }
-    return () => {
-      active = false;
-      recognition.onend = null;
-      try {
-        recognition.stop();
-      } catch {
-        // ignore
-      }
-    };
-  }, [joined, captionsOn, captionLang, displayName]);
+    },
+  });
+
+  function toggleCaptions() {
+    setCaptionText("");
+    setCaptionSpeaker("");
+    setCaptionsOn((current) => !current);
+  }
 
   useEffect(() => {
     if (!captionText) return;
@@ -1576,14 +1528,27 @@ function MeetingRoomContent() {
         </div>
       )}
 
-      {captionsOn && captionText && (
-        <div className="fixed bottom-20 left-1/2 z-40 max-w-2xl -translate-x-1/2 rounded-xl border border-zinc-700/80 bg-black/85 px-4 py-2 text-center text-sm text-white shadow-xl">
+      {captionsOn && (
+        <div aria-label="Live captions" className="fixed bottom-20 left-1/2 z-40 w-max max-w-[min(42rem,calc(100%-2rem))] -translate-x-1/2 rounded-xl border border-zinc-700/80 bg-black/85 px-4 py-2 text-center text-sm text-white shadow-xl">
           {captionSpeaker && (
             <span className="mr-1.5 font-semibold text-[#60A5FA]">
               {captionSpeaker}:
             </span>
           )}
-          <span>{captionText}</span>
+          {captionText ? <span>{captionText}</span> : (
+            <div className="flex flex-wrap items-center justify-center gap-2">
+              <span role="status" className="text-xs text-zinc-200">{recognition.installing ? "Downloading the caption language pack…" : recognition.status}</span>
+              {recognition.action && !recognition.installing && (
+                <button
+                  type="button"
+                  onClick={recognition.action === "download" ? recognition.download : recognition.retry}
+                  className="rounded-md bg-zinc-800 px-2.5 py-1 text-xs font-semibold hover:bg-zinc-700"
+                >
+                  {recognition.action === "download" ? "Set up on-device captions" : "Retry captions"}
+                </button>
+              )}
+            </div>
+          )}
         </div>
       )}
 
@@ -2266,7 +2231,7 @@ function MeetingRoomContent() {
                 </MeetingOverflowSection>
                 <MeetingOverflowSection title="Preferences">
                   <MeetingOverflowAction icon="captions" active={captionsOn} onClick={() => {
-                    setCaptionsOn((current) => !current);
+                    toggleCaptions();
                     setActivePopover(null);
                   }}>{captionsOn ? "Hide captions" : "Show captions"}</MeetingOverflowAction>
                   <MeetingOverflowAction icon="settings" onClick={() => openSettings("General")}>Meeting settings</MeetingOverflowAction>
@@ -2666,7 +2631,7 @@ function MeetingRoomContent() {
                       <div className="flex items-center justify-between gap-2 rounded-lg border border-zinc-800 bg-zinc-900/70 px-2.5 py-2">
                         <button
                           type="button"
-                          onClick={() => setCaptionsOn((c) => !c)}
+                          onClick={toggleCaptions}
                           className={`rounded-md px-2.5 py-1 font-semibold text-white transition ${
                             captionsOn
                               ? "bg-emerald-600 hover:bg-emerald-500"
