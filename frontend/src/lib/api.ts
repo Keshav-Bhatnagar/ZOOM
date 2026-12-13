@@ -1,10 +1,19 @@
 import { Meeting, Participant, Recording } from "@/types/meeting";
 
-export const API_BASE = (
+function normalizeApiBase(raw: string): string {
+  const cleaned = raw.trim().replace(/\/+$/, "");
+  if (/^https?:\/\//i.test(cleaned)) {
+    return cleaned;
+  }
+  const protocol = /^(localhost|127\.0\.0\.1)(:|\/|$)/i.test(cleaned)
+    ? "http://"
+    : "https://";
+  return `${protocol}${cleaned}`;
+}
+
+export const API_BASE = normalizeApiBase(
   process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000"
-)
-  .trim()
-  .replace(/\/+$/, "");
+);
 
 export function getMeetingWebSocketUrl(code: string): string {
   return `${API_BASE.replace(/^http/, "ws")}/ws/meetings/${code}`;
