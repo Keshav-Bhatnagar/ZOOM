@@ -69,7 +69,6 @@ export function useMeetingCaptions({
     let restart: number | undefined;
     let startup: number | undefined;
     let watchdog: number | undefined;
-    let finalize: number | undefined;
     let idleEnds = 0;
     const input = track;
 
@@ -101,11 +100,9 @@ export function useMeetingCaptions({
       let terminal = false;
       let directMicrophone = useSystemMicrophone && !local;
       let switchingToDirectMic = false;
-      let flushRequested = false;
       let receivedWords = false;
-      let receivedFinal = false;
-      let heardAt = 0;
       let listeningSince = 0;
+      let heardAt = 0;
 
       function fail(reason: string) {
         if (disposed || terminal) return;
@@ -124,10 +121,8 @@ export function useMeetingCaptions({
       function start() {
         if (disposed || terminal || input.readyState !== "live") return;
         receivedWords = false;
-        receivedFinal = false;
         heardAt = 0;
         listeningSince = 0;
-        flushRequested = false;
         try {
           startup = window.setTimeout(() => {
             fail("network");
@@ -153,33 +148,30 @@ export function useMeetingCaptions({
       recognition.onspeechstart = () => {
         if (disposed || terminal) return;
         receivedWords = false;
-        receivedFinal = false;
         heardAt ||= Date.now();
         setStatus("Speech detected. Transcribing…");
       };
       recognition.onspeechend = () => {
-        if (disposed || terminal || receivedFinal || flushRequested) return;
-        // Briefly finalize segment only if the engine hasn't emitted a final result yet.
-        finalize = window.setTimeout(() => {
-          if (disposed || terminal || receivedFinal || flushRequested) return;
-          flushRequested = true;
-          try { recognition.stop(); } catch { /* The browser already ended this segment. */ }
-        }, 250);
+        // Let continuous=true finalize utterances naturally instead of stopping/reconnecting every pause.
       };
       recognition.onresult = (event) => {
         if (disposed || terminal) return;
-        for (let index = event.resultIndex ?? event.results.length - 1; index < event.results.length; index++) {
+        let interimChunk = "";
+        for (let index = event.resultIndex ?? 0; index < event.results.length; index++) {
           const result = event.results[index];
-          const text = result?.[0]?.transcript.trim();
-          if (!text) continue;
+          const transcript = result?.[0]?.transcript.trim();
+          if (!transcript) continue;
           receivedWords = true;
           heardAt = 0;
           idleEnds = 0;
           if (result.isFinal) {
-            receivedFinal = true;
-            window.clearTimeout(finalize);
+            callback.current(transcript, true);
+          } else {
+            interimChunk = interimChunk ? `${interimChunk} ${transcript}` : transcript;
           }
-          callback.current(text, Boolean(result.isFinal));
+        }
+        if (interimChunk) {
+          callback.current(interimChunk, false);
         }
       };
       recognition.onerror = ({ error }) => {
@@ -192,7 +184,6 @@ export function useMeetingCaptions({
       };
       recognition.onend = () => {
         window.clearTimeout(startup);
-        window.clearTimeout(finalize);
         listeningSince = 0;
         if (disposed || terminal) return;
         if (!receivedWords && !directMicrophone && useSystemMicrophone) {
@@ -231,7 +222,6 @@ export function useMeetingCaptions({
       window.clearTimeout(initial);
       window.clearTimeout(restart);
       window.clearTimeout(startup);
-      window.clearTimeout(finalize);
       window.clearInterval(watchdog);
       if (engine) {
         engine.onend = null;

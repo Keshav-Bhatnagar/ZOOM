@@ -1529,26 +1529,40 @@ function MeetingRoomContent() {
       )}
 
       {captionsOn && (
-        <div aria-label="Live captions" className="fixed bottom-20 left-1/2 z-40 w-max max-w-[min(42rem,calc(100%-2rem))] -translate-x-1/2 rounded-xl border border-zinc-700/80 bg-black/85 px-4 py-2 text-center text-sm text-white shadow-xl">
-          {captionSpeaker && (
-            <span className="mr-1.5 font-semibold text-[#60A5FA]">
-              {captionSpeaker}:
-            </span>
+        <div aria-label="Live captions" className="fixed bottom-20 left-1/2 z-40 flex w-max max-w-[min(44rem,calc(100%-2rem))] -translate-x-1/2 flex-wrap items-center justify-center gap-2 rounded-xl border border-zinc-700/80 bg-black/85 px-4 py-2 text-center text-sm text-white shadow-xl">
+          <div className="flex flex-1 flex-wrap items-center justify-center gap-1.5">
+            {captionSpeaker && (
+              <span className="font-semibold text-[#60A5FA]">
+                {captionSpeaker}:
+              </span>
+            )}
+            {captionText ? (
+              <span>{captionText}</span>
+            ) : (
+              <span role="status" className="text-xs text-zinc-200">
+                {recognition.installing ? "Downloading the caption language pack…" : recognition.status}
+              </span>
+            )}
+          </div>
+          {!captionText && recognition.action && !recognition.installing && (
+            <button
+              type="button"
+              onClick={recognition.action === "download" ? recognition.download : recognition.retry}
+              className="rounded-md bg-zinc-800 px-2.5 py-1 text-xs font-semibold hover:bg-zinc-700"
+            >
+              {recognition.action === "download" ? "Set up on-device captions" : "Retry captions"}
+            </button>
           )}
-          {captionText ? <span>{captionText}</span> : (
-            <div className="flex flex-wrap items-center justify-center gap-2">
-              <span role="status" className="text-xs text-zinc-200">{recognition.installing ? "Downloading the caption language pack…" : recognition.status}</span>
-              {recognition.action && !recognition.installing && (
-                <button
-                  type="button"
-                  onClick={recognition.action === "download" ? recognition.download : recognition.retry}
-                  className="rounded-md bg-zinc-800 px-2.5 py-1 text-xs font-semibold hover:bg-zinc-700"
-                >
-                  {recognition.action === "download" ? "Set up on-device captions" : "Retry captions"}
-                </button>
-              )}
-            </div>
-          )}
+          <select
+            aria-label="Live caption language"
+            value={captionLang}
+            onChange={(e) => setCaptionLang(e.target.value as "en-US" | "hi-IN" | "en-IN")}
+            className="rounded border border-zinc-700 bg-zinc-900 px-1.5 py-0.5 text-[11px] text-zinc-200 focus:outline-none"
+          >
+            <option value="en-US">EN-US</option>
+            <option value="hi-IN">HI/Hinglish</option>
+            <option value="en-IN">EN-IN</option>
+          </select>
         </div>
       )}
 
